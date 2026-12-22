@@ -1,0 +1,6 @@
+echo \[🐶 Husky] Running pre-commit hook...\
+
+. .husky/env
+npm run husky:pre-commit
+
+echo \[🐶 Husky] Done ✅ pre-commit hook...\

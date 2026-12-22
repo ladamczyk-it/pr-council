@@ -1,0 +1,71 @@
+{
+  "name": "pr-council",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#src/*": "./src/*",
+    "#generated/prisma/*": "./prisma/client/*"
+  },
+  "description": "Adversarial pull request reviews on GitHub, run by local AI CLIs",
+  "license": "UNLICENSED",
+  "author": "",
+  "scripts": {
+    "build": "prisma generate && nest build",
+    "dev": "docker compose up -d redis && prisma generate && prisma migrate deploy && nest start --watch",
+    "serve": "node ./build/src/main.js",
+    "test": "prisma generate && npm run db:test:reset && npm run test:run",
+    "test:run": "NODE_OPTIONS=--experimental-vm-modules dotenv run -q -f .env.test -- jest --watchAll=false",
+    "typecheck": "tsc --noEmit",
+    "qoq:check": "qoq --check",
+    "qoq:check:staged": "qoq staged",
+    "qoq:fix": "qoq --fix",
+    "db:generate": "prisma generate",
+    "db:deploy": "prisma migrate deploy",
+    "db:test:reset": "rm -f var/test.db var/test.db-journal && dotenv run -q -f .env.test -- prisma migrate deploy",
+    "prepare": "husky || true",
+    "husky:pre-commit": "lint-staged -c ./.husky/lint-staged-precommit.json",
+    "husky:pre-push": "run-s typecheck qoq:check test build"
+  },
+  "dependencies": {
+    "@nestjs/bullmq": "12.1.0",
+    "@nestjs/common": "12.7.4",
+    "@nestjs/config": "12.1.1",
+    "@nestjs/core": "12.7.4",
+    "@nestjs/platform-express": "12.7.4",
+    "@nestjs/schedule": "12.0.4",
+    "@prisma/adapter-better-sqlite3": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "bullmq": "6.9.0",
+    "class-transformer": "0.5.1",
+    "class-validator": "0.15.1",
+    "dotenv": "18.0.10",
+    "prisma": "7.10.1",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "7.8.2",
+    "yaml": "2.9.1"
+  },
+  "devDependencies": {
+    "@ladamczyk/justify-disable": "1.1.0",
+    "@ladamczyk/qoq-cli": "8.1.0",
+    "@ladamczyk/qoq-jscpd": "8.1.0",
+    "@ladamczyk/qoq-knip": "8.1.0",
+    "@ladamczyk/qoq-oxfmt": "8.1.0",
+    "@ladamczyk/qoq-oxlint-ts": "8.1.0",
+    "@ladamczyk/qoq-oxlint-ts-jest": "8.1.0",
+    "@nestjs/cli": "12.0.15",
+    "@nestjs/schematics": "12.0.17",
+    "@nestjs/testing": "12.7.4",
+    "@types/jest": "30.0.0",
+    "@types/node": "^24",
+    "husky": "9.1.7",
+    "jest": "30.5.2",
+    "lint-staged": "17.7.1",
+    "npm-run-all2": "9.1.0",
+    "ts-jest": "29.4.15",
+    "typescript": "6.0.3"
+  },
+  "engines": {
+    "node": "^24.15.0"
+  }
+}

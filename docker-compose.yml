@@ -1,0 +1,34 @@
+services:
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes
+    restart: unless-stopped
+    # For npm run dev on the host. 6379 is usually taken by another project.
+    ports:
+      - 127.0.0.1:6380:6379
+    volumes:
+      - redis-data:/data
+
+  pr-council:
+    build: .
+    restart: unless-stopped
+    init: true
+    env_file: .env
+    depends_on:
+      - redis
+    ports:
+      - 127.0.0.1:3000:3000
+    volumes:
+      - ./data:/data
+      - ./council.config.yaml:/app/council.config.yaml:ro
+      - ./skills:/app/skills:ro
+      # Subscription logins. Writable, because the CLIs refresh their tokens.
+      - ~/.claude:/home/node/.claude
+      - ~/.gemini:/home/node/.gemini
+      # agy is not on npm, so the host's binary is used.
+      - ~/.local/bin/agy:/usr/local/bin/agy:ro
+    tmpfs:
+      - /tmp/pr-council:uid=1000,gid=1000,mode=700
+
+volumes:
+  redis-data:

@@ -1,0 +1,6 @@
+echo \[🐶 Husky] Running pre-push hook...\
+
+. .husky/env
+npm run husky:pre-push
+
+echo \[🐶 Husky] Done ✅ pre-push hook...\

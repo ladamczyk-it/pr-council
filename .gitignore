@@ -1,0 +1,15 @@
+node_modules
+prisma/client
+build
+coverage
+var/*
+!var/.gitkeep
+data/*
+!data/.gitkeep
+.env
+*.log
+.DS_Store
+.claude/*
+
+# local planning docs
+/plans/

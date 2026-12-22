@@ -1,0 +1,9 @@
+{
+  "compilerOptions": {
+    "types": ["node"]
+  },
+  "exclude": ["build", "**/*spec.ts", "node_modules", "test", "*.config.ts"],
+  /* package.json: the "#" imports must resolve inside build/ too. */
+  "include": ["src", "prisma/client", "package.json"],
+  "extends": "./tsconfig.json"
+}

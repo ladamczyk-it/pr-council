@@ -1,0 +1,29 @@
+#!/usr/bin/env sh
+
+if LC_ALL=C locale -a 2>/dev/null | grep -Eqi '^C\.(UTF-8|utf8)$'; then
+  export LANG=C.UTF-8
+  export LC_ALL=C.UTF-8
+fi
+
+export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
+
+if [ -s "$NVM_DIR/nvm.sh" ]; then
+  restore_nounset=0
+  case "$-" in
+    *u*)
+      restore_nounset=1
+      set +u
+      ;;
+  esac
+
+  . "$NVM_DIR/nvm.sh"
+
+  nvm use --silent >/dev/null 2>&1 \
+    || nvm use --silent 22 >/dev/null 2>&1 \
+    || nvm use --silent default >/dev/null 2>&1 \
+    || true
+
+  if [ "$restore_nounset" -eq 1 ]; then
+    set -u
+  fi
+fi

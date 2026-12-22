@@ -1,0 +1,30 @@
+# A turn is one CLI call, so 5 = prosecutor, attorney, prosecutor, attorney, prosecutor. The judge comes after.
+max_turns: 5
+block_on_severities: ['BLOCKER']
+
+retry:
+  poll_cron: '*/60 * * * * *'
+  cli_timeout_seconds: 180
+  max_retry_attempts: 10
+  backoff_minutes: [2, 5, 15, 30, 60]
+
+roles:
+  prosecutor:
+    engine: claude
+    model: sonnet
+    effort: medium
+    skill_path: ./skills/prosecutor/SKILL.md
+    tools: []
+  attorney:
+    engine: agy
+    # The specification says gemini-2.5-pro, but agy 1.6.2 rejects --effort for it.
+    model: gemini-4-helium
+    effort: high
+    skill_path: ./skills/attorney/SKILL.md
+    tools: ['read', 'grep', 'glob']
+  judge:
+    engine: claude
+    model: opus
+    effort: high
+    skill_path: ./skills/judge/SKILL.md
+    tools: ['read']

@@ -1,0 +1,8 @@
+.git
+.env
+node_modules
+build
+coverage
+data
+var
+prisma/client

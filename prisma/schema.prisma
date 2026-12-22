@@ -1,0 +1,105 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "./client"
+  engineType          = "client"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+enum CaseStatus {
+  QUEUED
+  IN_PROGRESS
+  RETRY_WAIT
+  AWAITING_JUDGE
+  RESOLVED_APPROVED
+  RESOLVED_CHANGES_REQUESTED
+  SUPERSEDED
+  FAILED_PERMANENT
+}
+
+enum RoleType {
+  PROSECUTOR
+  ATTORNEY
+  JUDGE
+}
+
+enum ClaimStatus {
+  OPEN
+  DEFENDED
+  CONCEDED
+  DISMISSED
+  UPHELD
+  SUSTAINED
+  OVERRULED
+}
+
+model Case {
+  id             Int         @id @default(autoincrement())
+  repo           String // "owner/name"
+  prNumber       Int
+  baseSha        String
+  headSha        String
+  headRef        String
+  prTitle        String
+  prBody         String      @default("")
+  status         CaseStatus  @default(QUEUED)
+  currentTurn    Int         @default(0) // completed turns
+  nextRole       RoleType    @default(PROSECUTOR)
+  verdictSource  String? // "CONSENSUS" | "JUDGE_RULING"
+  retryCount     Int         @default(0)
+  nextRetryAt    DateTime?
+  lastError      String?
+  lockedAt       DateTime?
+  githubReviewId BigInt? // GitHub ids no longer fit Prisma's 32-bit Int
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+  resolvedAt     DateTime?
+  claims         Claim[]
+  events         CaseEvent[]
+
+  @@index([repo, prNumber])
+  @@index([status, nextRetryAt])
+}
+
+model Claim {
+  id                  Int         @id @default(autoincrement())
+  caseId              Int
+  case                Case        @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  code                String // "C1", "C2", ...
+  filePath            String
+  startLine           Int?
+  endLine             Int?
+  subjectType         String      @default("line") // "line" | "file"
+  severity            String // "BLOCKER" | "WARNING" | "NIT"
+  title               String
+  objection           String
+  status              ClaimStatus @default(OPEN)
+  defenseText         String?
+  defenseCitation     String?
+  judgeRationale      String?
+  githubRootCommentId BigInt?
+  githubThreadId      String? // GraphQL node id
+  isThreadResolved    Boolean     @default(false)
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+
+  @@unique([caseId, code])
+}
+
+// One row per completed turn, written in the same transaction as the Case and Claim updates.
+model CaseEvent {
+  id        Int      @id @default(autoincrement())
+  caseId    Int
+  case      Case     @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  turn      Int
+  role      RoleType
+  payload   Json // the validated role output
+  createdAt DateTime @default(now())
+
+  // Two workers finishing the same turn cannot both commit it.
+  @@unique([caseId, turn])
+}
