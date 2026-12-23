@@ -94,8 +94,10 @@ const lineNote = (anchor: Anchor, { startLine, endLine }: ThreadClaim): string[]
 const markerFor = ({ id, createdAt }: CouncilCase, code: string, turn: number): string =>
   `<!-- pr-council:case=${id}-${createdAt.getTime()}:claim=${code}:turn=${turn} -->`;
 
-const finalMarkerFor = ({ id, createdAt }: CouncilCase): string =>
-  `<!-- pr-council:case=${id}-${createdAt.getTime()}:final -->`;
+type ReviewPurpose = 'final' | 'unreviewable';
+
+const reviewMarkerFor = ({ id, createdAt }: CouncilCase, purpose: ReviewPurpose): string =>
+  `<!-- pr-council:case=${id}-${createdAt.getTime()}:${purpose} -->`;
 
 const isMarked =
   (marker: string) =>
@@ -212,8 +214,13 @@ export class GitHubService {
     }
   }
 
-  async submitReview(councilCase: CouncilCase, event: ReviewEvent, body: string): Promise<bigint> {
-    const marker = finalMarkerFor(councilCase);
+  async submitReview(
+    councilCase: CouncilCase,
+    event: ReviewEvent,
+    body: string,
+    purpose: ReviewPurpose = 'final'
+  ): Promise<bigint> {
+    const marker = reviewMarkerFor(councilCase, purpose);
 
     const before = await this.readReviewState(councilCase, marker);
 
