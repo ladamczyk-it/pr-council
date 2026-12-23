@@ -110,6 +110,7 @@ const execute = (command: Command, workingDirectory: string): Promise<Execution>
       stderr = (stderr + chunk).slice(-stderrCharacterLimit);
     });
     child.on('exit', () => {
+      clearTimeout(deadline);
       clearTimeout(killTimer);
       signalGroup('SIGKILL');
       // A child that left the group can hold the pipes open, and 'close' would never come.
@@ -119,7 +120,6 @@ const execute = (command: Command, workingDirectory: string): Promise<Execution>
       }, 5000);
     });
     child.on('close', (exitCode, signal) => {
-      clearTimeout(deadline);
       clearTimeout(killTimer);
       clearTimeout(drainTimer);
 
@@ -144,19 +144,24 @@ const parseJson = (text: string): unknown => {
   }
 };
 
+// A full disk or too many open files usually passes, so the case is worth another try.
+const failPreparation = (cause: NodeJS.ErrnoException): never => {
+  throw new RetryableError(`could not prepare the working directory: ${cause.message}`, { cause });
+};
+
 /** Runs an AI CLI without a shell, away from the clone and the service's secrets. */
 export const runCli = async (
   command: Command
 ): Promise<{ exitCode: number; output: Record<string, unknown>; stderr: string }> => {
-  const workingDirectory = await mkdtemp(join(tmpdir(), 'pr-council-'));
+  const workingDirectory = await mkdtemp(join(tmpdir(), 'pr-council-')).catch(failPreparation);
 
   try {
     if (command.mcpConfig) {
-      await mkdir(join(workingDirectory, '.agents'));
+      await mkdir(join(workingDirectory, '.agents')).catch(failPreparation);
       await writeFile(
         join(workingDirectory, '.agents/mcp_config.json'),
         JSON.stringify(command.mcpConfig)
-      );
+      ).catch(failPreparation);
     }
 
     const { exitCode, stdout, stderr } = await execute(command, workingDirectory);

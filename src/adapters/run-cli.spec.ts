@@ -2,10 +2,21 @@ import { chmodSync, existsSync, rmSync, symlinkSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 
+import { jest } from '@jest/globals';
+
 import { RetryableError } from '#src/common/retryable-error.js';
 
 import { fakeCli, type FakeCli } from '../../test/helpers/fakeCli.js';
-import { runCli } from './run-cli.js';
+
+// A full disk cannot be produced for real. Every call goes through unless a spec says otherwise.
+const fsPromises = await import('node:fs/promises');
+jest.unstable_mockModule('node:fs/promises', () => ({
+  ...fsPromises,
+  mkdtemp: jest.fn(fsPromises.mkdtemp),
+  writeFile: jest.fn(fsPromises.writeFile),
+}));
+const { mkdtemp, writeFile } = await import('node:fs/promises');
+const { runCli } = await import('./run-cli.js');
 
 const originalEnv = process.env;
 let cli: FakeCli;
@@ -123,6 +134,26 @@ describe('runCli', () => {
     expect(existsSync(cli.readRecording().workingDirectory)).toBe(false);
   });
 
+  it('rejects a working directory that cannot be created with a RetryableError', async () => {
+    const cause = Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+    jest.mocked(mkdtemp).mockRejectedValueOnce(cause);
+
+    const error = await failureOf(run());
+
+    expect(error).toBeInstanceOf(RetryableError);
+    expect(error).toHaveProperty('cause', cause);
+  });
+
+  it('rejects a failed mcp_config.json write with a RetryableError', async () => {
+    const cause = Object.assign(new Error('EMFILE: too many open files'), { code: 'EMFILE' });
+    jest.mocked(writeFile).mockRejectedValueOnce(cause);
+
+    const error = await failureOf(run({}, { mcpConfig: {} }));
+
+    expect(error).toBeInstanceOf(RetryableError);
+    expect(error).toHaveProperty('cause', cause);
+  });
+
   it('rejects text that is not JSON with the exit code and the end of stderr', async () => {
     const error = await failureOf(
       run({ stdout: 'Not logged in', stderr: `${'x'.repeat(5000)} token expired`, exitCode: 3 })
@@ -171,6 +202,15 @@ describe('runCli', () => {
   it('resolves when a child that left the process group still holds stdout', async () => {
     const result = await run({ stdout: '{"answer":42}', child: 'escaped' });
     process.kill(Number(cli.readRecording().childPid), 'SIGKILL');
+
+    expect(result.output).toStrictEqual({ answer: 42 });
+  }, 20_000);
+
+  it('resolves when the timeout passes after the CLI exited, while its output is still held', async () => {
+    const result = await run(
+      { stdout: '{"answer":42}', child: 'escaped' },
+      { timeoutInSeconds: 2 }
+    ).finally(() => process.kill(Number(cli.readRecording().childPid), 'SIGKILL'));
 
     expect(result.output).toStrictEqual({ answer: 42 });
   }, 20_000);
