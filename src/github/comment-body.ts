@@ -1,4 +1,4 @@
-import type { RoleType } from '#generated/prisma/client.js';
+import type { RoleType } from '#generated/prisma/enums.js';
 
 export const roleLabels: Record<RoleType, string> = {
   PROSECUTOR: '🔍 Prosecutor',
