@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { setTimeout } from 'node:timers/promises';
 
 import { jest } from '@jest/globals';
 import { RetryableError } from '#src/common/retryable-error.js';
@@ -32,6 +33,24 @@ const deepenFetches = () =>
 const checkout = (shas: { baseSha: string; headSha: string }) =>
   service.checkout({ caseId, repo: 'acme/shop', prNumber: 1, token: 'ghs_specToken123', ...shas });
 
+// Signal 0 only asks whether the process is there.
+const isAlive = (id: number): boolean => {
+  try {
+    return process.kill(id, 0);
+  } catch {
+    return false;
+  }
+};
+
+/** Polls, because a killed process is reaped a moment later. */
+const eventually = async (check: () => boolean): Promise<boolean> => {
+  for (let attempt = 0; attempt < 100 && !check(); attempt += 1) {
+    await setTimeout(20);
+  }
+
+  return check();
+};
+
 describe('GitService checkout merge base', () => {
   beforeEach(() => {
     removeCloneFolders(ownFolder);
@@ -41,6 +60,12 @@ describe('GitService checkout merge base', () => {
   });
 
   afterEach(() => {
+    // Only the process this spec's own shim started.
+    const child = remote.childId();
+    if (child && isAlive(child)) {
+      process.kill(child, 'SIGKILL');
+    }
+
     process.env = originalEnv;
     remote.remove();
     removeCloneFolders(ownFolder);
@@ -167,5 +192,33 @@ describe('GitService checkout merge base', () => {
     expect(fetches()).toHaveLength(1);
     expect(cloneFolders(ownFolder)).toStrictEqual([]);
     timeout.mockRestore();
+  }, 15_000);
+
+  it('kills the child that git started when the time limit runs out', async () => {
+    const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+    const timeout = jest.spyOn(AbortSignal, 'timeout').mockImplementation(() => realTimeout(1000));
+    const start = remote.chain(1);
+    const shas = publish(start, remote.chain(1, start));
+    remote.hangFetchInChild();
+
+    await expect(checkout(shas)).rejects.toThrow('git fetch failed: the time limit ran out');
+
+    const child = remote.childId() as number;
+    expect(child).toBeGreaterThan(0);
+    await expect(eventually(() => !isAlive(child))).resolves.toBe(true);
+    timeout.mockRestore();
+  }, 15_000);
+
+  it('kills running git and its child when the service stops', async () => {
+    const start = remote.chain(1);
+    const shas = publish(start, remote.chain(1, start));
+    remote.hangFetchInChild();
+    const failure = checkout(shas).catch((reason: unknown) => reason);
+    await expect(eventually(() => remote.childId() !== undefined)).resolves.toBe(true);
+
+    service.onModuleDestroy();
+
+    await expect(failure).resolves.toBeInstanceOf(RetryableError);
+    await expect(eventually(() => !isAlive(remote.childId() as number))).resolves.toBe(true);
   }, 15_000);
 });

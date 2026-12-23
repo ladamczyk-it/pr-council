@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+
 import { jest } from '@jest/globals';
 
 import { RetryableError } from '#src/common/retryable-error.js';
@@ -239,6 +241,26 @@ describe('GitService diff', () => {
     });
   });
 
+  it('counts the ignored file that competes with a reviewed one as the source of a rename', async () => {
+    const content = 'one\ntwo\nthree\nfour\nfive\n';
+    // The ignored file is the closer match, so a diff of all changes pairs the new file with it.
+    const baseSha = remote.commit({
+      'dist/a.ts': content,
+      'src/old.ts': content.replace('five', 'other'),
+    });
+    const headSha = remote.commit(
+      { 'dist/a.ts': null, 'src/old.ts': null, 'src/new.ts': content },
+      baseSha
+    );
+
+    const { facts } = await diffOf(baseSha, headSha);
+
+    expect(facts.files.map(({ path, inDiff }) => [path, inDiff]).toSorted()).toStrictEqual([
+      ['dist/a.ts', 'ignored'],
+      ['src/new.ts', 'full'],
+    ]);
+  });
+
   it('leaves the lockfile in the text when ignore_globs is empty', async () => {
     const baseSha = remote.commit({ 'package-lock.json': '{"v":1}\n' });
     const headSha = remote.commit({ 'package-lock.json': '{"v":2}\n' }, baseSha);
@@ -328,6 +350,27 @@ describe('GitService diff failures and limits', () => {
     expect((error as Error).message).toBe('git diff failed: the time limit ran out');
     timeout.mockRestore();
   }, 15_000);
+
+  it('names the error code when git cannot start', async () => {
+    process.env.PATH = join(remote.root, 'nothing-here');
+
+    const error = await serviceWith()
+      .diff(remote.root, '1'.repeat(40), '2'.repeat(40))
+      .catch((reason: unknown) => reason);
+
+    expect(error).toBeInstanceOf(RetryableError);
+    expect((error as Error).message).toBe('git diff failed: ENOENT');
+  });
+
+  it('is retryable when the spawn of git throws at once', async () => {
+    // A NUL byte in the folder makes spawn throw instead of emitting an error.
+    const error = await serviceWith()
+      .diff(`${remote.root}\0`, '1'.repeat(40), '2'.repeat(40))
+      .catch((reason: unknown) => reason);
+
+    expect(error).toBeInstanceOf(RetryableError);
+    expect((error as Error).message).toBe('git diff failed: ERR_INVALID_ARG_VALUE');
+  });
 
   it('gives no git process of diff the token', async () => {
     const baseSha = remote.commit({ 'a.ts': 'a\n' });

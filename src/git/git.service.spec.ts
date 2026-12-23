@@ -30,7 +30,7 @@ const originalEnv = process.env;
 const caseId = 900000001;
 const token = 'ghs_specToken123';
 // Shared with a running `npm run dev`, so only these ids' folders are touched.
-const ownFolder = /^case-90000000\d+-/;
+const ownFolder = /^case-(900000001|9000000011)-/;
 
 let remote: ReturnType<typeof gitRemote>;
 let service: GitService;
@@ -50,24 +50,24 @@ const checkout = (overrides: Partial<Parameters<GitService['checkout']>[0]> = {}
     ...overrides,
   });
 
+beforeEach(() => {
+  removeCloneFolders(ownFolder);
+  remote = gitRemote();
+  baseSha = remote.commit({ 'a.txt': 'base\n' });
+  remote.push(baseSha, 'refs/heads/main');
+  headSha = remote.commit({ 'src/b.txt': 'head\n' });
+  remote.push(headSha);
+  process.env = { ...originalEnv, PATH: remote.path };
+  service = new GitService({} as CouncilConfig);
+});
+
+afterEach(() => {
+  process.env = originalEnv;
+  remote.remove();
+  removeCloneFolders(ownFolder);
+});
+
 describe('GitService', () => {
-  beforeEach(() => {
-    removeCloneFolders(ownFolder);
-    remote = gitRemote();
-    baseSha = remote.commit({ 'a.txt': 'base\n' });
-    remote.push(baseSha, 'refs/heads/main');
-    headSha = remote.commit({ 'src/b.txt': 'head\n' });
-    remote.push(headSha);
-    process.env = { ...originalEnv, PATH: remote.path };
-    service = new GitService({} as CouncilConfig);
-  });
-
-  afterEach(() => {
-    process.env = originalEnv;
-    remote.remove();
-    removeCloneFolders(ownFolder);
-  });
-
   describe('checkout', () => {
     it('returns a random folder of the case holding the head commit, detached', async () => {
       const directory = await checkout();
@@ -244,6 +244,34 @@ describe('GitService', () => {
       }
     });
 
+    it.each([
+      ['more than 100,000 tree entries', { size: 0, copies: 1000, folders: 101 }],
+      ['more than 1 GiB of blobs', { size: 1024 ** 2, copies: 1025 }],
+      [
+        'more than 100,000 empty folders',
+        { size: 0, copies: 1000, folders: 101, emptyFolders: true },
+      ],
+    ])('rejects a head with %s for good, before git checkout', async (_name, shape) => {
+      const bombSha = remote.bomb(headSha, shape);
+      remote.push(bombSha);
+      remote.failCheckout();
+
+      const error = await checkout({ headSha: bombSha }).catch((reason: unknown) => reason);
+
+      expect(error).toBeInstanceOf(Error);
+      expect(error).not.toBeInstanceOf(RetryableError);
+      expect((error as Error).message).toContain('too big');
+      expect(remote.calls().filter(({ args }) => args.includes('checkout'))).toStrictEqual([]);
+      expect(foldersOf(caseId)).toStrictEqual([]);
+    });
+
+    it('asks the remote for refs/pull/<n>/head in the first fetch', async () => {
+      await checkout();
+
+      const first = remote.calls().find(({ args }) => args.includes('fetch'));
+      expect(first?.args.slice(-2)).toStrictEqual([baseSha, 'refs/pull/1/head']);
+    });
+
     it('leaves no folder of the case behind when it fails', async () => {
       await expect(checkout({ headSha: '1'.repeat(40) })).rejects.toThrow('git fetch failed:');
 
@@ -267,43 +295,43 @@ describe('GitService', () => {
       expect(foldersOf(caseId)).toStrictEqual([]);
     });
   });
+});
 
-  // These paths reach the real `rm` if the guard breaks, so none may be /tmp/pr-council or above;
-  // that case is in git.service.remove.spec.ts, where `rm` is mocked.
-  describe('remove', () => {
-    it('deletes the clone', async () => {
-      const directory = await checkout();
+// These paths reach the real `rm` if the guard breaks, so none may be /tmp/pr-council or above;
+// that case is in git.service.remove.spec.ts, where `rm` is mocked.
+describe('remove', () => {
+  it('deletes the clone', async () => {
+    const directory = await checkout();
 
-      await service.remove(directory);
+    await service.remove(directory);
 
-      expect(existsSync(directory)).toBe(false);
-    });
-
-    it.each([
-      ['a folder outside /tmp/pr-council', () => join(remote.root, 'case-outside')],
-      ['a folder nested in a clone', () => join(clonesRoot, `case-${caseId}-x`, 'nested')],
-    ])('keeps %s and warns', async (_name, makePath) => {
-      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-      const path = makePath();
-      mkdirSync(join(clonesRoot, `case-${caseId}-x`), { recursive: true });
-      mkdirSync(path, { recursive: true });
-
-      await expect(service.remove(path)).resolves.toBeUndefined();
-
-      expect(existsSync(path)).toBe(true);
-      expect(existsSync(join(clonesRoot, `case-${caseId}-x`))).toBe(true);
-      expect(warn).toHaveBeenCalledTimes(1);
-      warn.mockRestore();
-    });
+    expect(existsSync(directory)).toBe(false);
   });
 
-  describe('GitModule', () => {
-    it('provides GitService', async () => {
-      const module = await Test.createTestingModule({
-        imports: [CouncilConfigModule, GitModule],
-      }).compile();
+  it.each([
+    ['a folder outside /tmp/pr-council', () => join(remote.root, 'case-outside')],
+    ['a folder nested in a clone', () => join(clonesRoot, `case-${caseId}-x`, 'nested')],
+  ])('keeps %s and warns', async (_name, makePath) => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const path = makePath();
+    mkdirSync(join(clonesRoot, `case-${caseId}-x`), { recursive: true });
+    mkdirSync(path, { recursive: true });
 
-      expect(module.select(GitModule).get(GitService, { strict: true })).toBeInstanceOf(GitService);
-    });
+    await expect(service.remove(path)).resolves.toBeUndefined();
+
+    expect(existsSync(path)).toBe(true);
+    expect(existsSync(join(clonesRoot, `case-${caseId}-x`))).toBe(true);
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+});
+
+describe('GitModule', () => {
+  it('provides GitService', async () => {
+    const module = await Test.createTestingModule({
+      imports: [CouncilConfigModule, GitModule],
+    }).compile();
+
+    expect(module.select(GitModule).get(GitService, { strict: true })).toBeInstanceOf(GitService);
   });
 });

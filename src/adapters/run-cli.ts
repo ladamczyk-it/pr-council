@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { superviseProcessGroup } from '#src/common/process-group.js';
 import { RetryableError } from '#src/common/retryable-error.js';
 
 interface Command {
@@ -60,9 +61,8 @@ const execute = (command: Command, workingDirectory: string): Promise<Execution>
     const child = startCli(command, workingDirectory);
     child.on('error', (error) => reject(describeStartError(binary, error)));
 
-    const { pid } = child;
     // The start failed, and 'error' follows.
-    if (pid === undefined) {
+    if (child.pid === undefined) {
       return;
     }
 
@@ -71,16 +71,7 @@ const execute = (command: Command, workingDirectory: string): Promise<Execution>
     let stderr = '';
     let stopReason: string | undefined;
 
-    let killTimer: NodeJS.Timeout | undefined;
-    let drainTimer: NodeJS.Timeout | undefined;
-
-    const signalGroup = (signal: NodeJS.Signals): void => {
-      try {
-        process.kill(-pid, signal);
-      } catch {
-        // ESRCH: the group is gone already. Rethrowing from a timer would crash the service.
-      }
-    };
+    const stopGroup = superviseProcessGroup(child);
 
     const stop = (reason: string): void => {
       if (stopReason) {
@@ -88,8 +79,7 @@ const execute = (command: Command, workingDirectory: string): Promise<Execution>
       }
 
       stopReason = reason;
-      signalGroup('SIGTERM');
-      killTimer = setTimeout(() => signalGroup('SIGKILL'), 5000);
+      stopGroup();
     };
 
     const deadline = setTimeout(
@@ -109,20 +99,8 @@ const execute = (command: Command, workingDirectory: string): Promise<Execution>
     child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
       stderr = (stderr + chunk).slice(-stderrCharacterLimit);
     });
-    child.on('exit', () => {
-      clearTimeout(deadline);
-      clearTimeout(killTimer);
-      signalGroup('SIGKILL');
-      // A child that left the group can hold the pipes open, and 'close' would never come.
-      drainTimer = setTimeout(() => {
-        child.stdout.destroy();
-        child.stderr.destroy();
-      }, 5000);
-    });
+    child.on('exit', () => clearTimeout(deadline));
     child.on('close', (exitCode, signal) => {
-      clearTimeout(killTimer);
-      clearTimeout(drainTimer);
-
       if (stopReason) {
         reject(new RetryableError(`${binary} ${stopReason}`));
       } else if (exitCode === null) {

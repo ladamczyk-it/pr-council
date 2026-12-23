@@ -1,10 +1,12 @@
-import { execFile } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, resolve as resolvePath } from 'node:path';
+import type { Readable } from 'node:stream';
 
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 
+import { superviseProcessGroup } from '#src/common/process-group.js';
 import { RetryableError } from '#src/common/retryable-error.js';
 import { CouncilConfig } from '#src/config/council-config.dto.js';
 
@@ -22,6 +24,9 @@ interface CheckoutTarget {
 }
 
 const clonesRoot = '/tmp/pr-council';
+// shortcut: fixed limits on what a checkout expands; make them config when a real repository hits one.
+const maximumTreeEntries = 100_000;
+const maximumTreeBytes = 1024 ** 3;
 const shaPattern = /^[0-9a-f]{40}$/;
 const repoPattern = /^[\w.-]+\/[\w.-]+$/;
 const gitSettings = [
@@ -42,8 +47,8 @@ class GitFailure extends RetryableError {
   }
 }
 
-// Not retryable: the same commits would give the same answer.
-class NoMergeBaseError extends Error {}
+// Not retryable: trying again would give the same answer.
+class PermanentError extends Error {}
 
 const assertValidShas = (baseSha: string, headSha: string): void => {
   if (!shaPattern.test(baseSha) || !shaPattern.test(headSha)) {
@@ -69,6 +74,27 @@ const authorization = (token: string): NodeJS.ProcessEnv => ({
 const encodeToken = (token: string): string =>
   Buffer.from(`x-access-token:${token}`).toString('base64');
 
+const outputByteLimit = 100 * 1024 ** 2;
+const overflowCode = 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER';
+/** One per running git process, so that a stopping service leaves none behind. */
+const runningStops = new Set<() => void>();
+
+const startGit = (directory: string, args: string[], token?: string) =>
+  spawn('git', [...gitSettings, ...args], {
+    cwd: directory,
+    env: {
+      PATH: process.env.PATH,
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_TERMINAL_PROMPT: '0',
+      ...(token !== undefined && authorization(token)),
+    },
+    // git leads its own process group, so a signal reaches its helpers too.
+    detached: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+// Runs git as run-cli.ts runs a CLI: nothing it started outlives it.
 const git = (
   directory: string,
   args: string[],
@@ -76,38 +102,80 @@ const git = (
   token?: string
 ): Promise<string> =>
   new Promise((resolve, reject) => {
-    const env = {
-      PATH: process.env.PATH,
-      GIT_CONFIG_NOSYSTEM: '1',
-      GIT_CONFIG_GLOBAL: '/dev/null',
-      GIT_TERMINAL_PROMPT: '0',
-      ...(token !== undefined && authorization(token)),
+    // No cause and no Node message: both hold the unscrubbed text.
+    const fail = (reason: string, code?: unknown): void => {
+      const message = `git ${args[0]} failed: ${signal.aborted ? 'the time limit ran out' : reason}`;
+      // Output over the limit is not retryable: the same commits would print it again.
+      reject(code === overflowCode ? new PermanentError(message) : new GitFailure(message, code));
     };
-    execFile(
-      'git',
-      [...gitSettings, ...args],
-      { cwd: directory, env, maxBuffer: 100 * 1024 ** 2, signal },
-      (error, stdout, stderr) => {
-        if (!error) {
-          resolve(stdout);
-          return;
-        }
 
-        // Scrubbed before the cut, which could otherwise leave half a token. No cause and no
-        // Node message: both hold the unscrubbed text.
-        const scrubbed = token
-          ? stderr.replaceAll(token, '***').replaceAll(encodeToken(token), '***')
-          : stderr;
-        const reason = signal.aborted ? 'the time limit ran out' : scrubbed.slice(-800);
-        const message = `git ${args[0]} failed: ${reason}`;
-        // Output over maxBuffer is not retryable: the same commits would print it again.
-        reject(
-          error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'
-            ? new Error(message)
-            : new GitFailure(message, error.code)
-        );
+    if (signal.aborted) {
+      fail('');
+      return;
+    }
+
+    let child: ReturnType<typeof startGit>;
+    try {
+      child = startGit(directory, args, token);
+    } catch (error) {
+      const { code } = error as NodeJS.ErrnoException;
+      fail(String(code), code);
+      return;
+    }
+
+    const stop = superviseProcessGroup(child);
+    let startCode: string | undefined;
+    let overflowed = false;
+
+    const collect = (stream: Readable): Buffer[] => {
+      const chunks: Buffer[] = [];
+      let byteCount = 0;
+      stream.on('data', (chunk: Buffer) => {
+        byteCount += chunk.length;
+
+        if (byteCount > outputByteLimit) {
+          overflowed = true;
+          stop();
+        } else {
+          chunks.push(chunk);
+        }
+      });
+
+      return chunks;
+    };
+    const stdout = collect(child.stdout);
+    const stderr = collect(child.stderr);
+
+    signal.addEventListener('abort', stop, { once: true });
+    runningStops.add(stop);
+    child.on('error', (error: NodeJS.ErrnoException) => {
+      startCode = error.code;
+    });
+    child.on('close', (exitCode, killedBy) => {
+      signal.removeEventListener('abort', stop);
+      runningStops.delete(stop);
+
+      if (exitCode === 0 && !overflowed) {
+        resolve(Buffer.concat(stdout).toString());
+        return;
       }
-    );
+
+      if (overflowed) {
+        fail(overflowCode, overflowCode);
+        return;
+      }
+
+      // Scrubbed before the cut, which could otherwise leave half a token.
+      const printed = Buffer.concat(stderr).toString();
+      const scrubbed = token
+        ? printed.replaceAll(token, '***').replaceAll(encodeToken(token), '***')
+        : printed;
+      // git prints nothing when it cannot start or is killed.
+      fail(
+        scrubbed.slice(-800) || String(startCode ?? killedBy ?? exitCode),
+        startCode ?? exitCode
+      );
+    });
   });
 
 // In a shallow clone `merge-base` can answer a commit that is too old. The answer holds when the
@@ -134,7 +202,7 @@ const isMergeBaseProven = async (
 
   if (shallow === undefined) {
     if (!mergeBase) {
-      throw new NoMergeBaseError(`${baseSha} and ${headSha} share no history`);
+      throw new PermanentError(`${baseSha} and ${headSha} share no history`);
     }
 
     return true;
@@ -154,11 +222,49 @@ const isMergeBaseProven = async (
   return !newer.split('\n').some((commit) => cutAt.has(commit));
 };
 
+const assertTreeFits = async (
+  directory: string,
+  headSha: string,
+  signal: AbortSignal
+): Promise<void> => {
+  const listing = await git(directory, ['ls-tree', '-r', '-t', '-l', '-z', headSha], signal);
+  const entries = listing.split('\0').filter(Boolean);
+  // `<mode> <type> <sha> <size>\t<path>`; a folder or a submodule has `-` for a size.
+  const bytes = entries.reduce((sum, entry) => {
+    const [, , , size] = entry.slice(0, entry.indexOf('\t')).split(/ +/);
+
+    return sum + (Number(size) || 0);
+  }, 0);
+
+  if (entries.length > maximumTreeEntries || bytes > maximumTreeBytes) {
+    throw new PermanentError(`the tree of ${headSha} is too big to check out`);
+  }
+};
+
+// The recursive mkdir takes an existing folder as it is, whoever made it.
+const secureClonesRoot = async (): Promise<void> => {
+  await mkdir(clonesRoot, { recursive: true, mode: 0o700 });
+  const root = await lstat(clonesRoot);
+
+  if (!root.isDirectory() || root.uid !== process.getuid?.()) {
+    throw new PermanentError(`${clonesRoot} is not a folder of this user`);
+  }
+
+  if ((root.mode & 0o777) !== 0o700) {
+    await chmod(clonesRoot, 0o700);
+  }
+};
+
 @Injectable()
-export class GitService {
+export class GitService implements OnModuleDestroy {
   private readonly logger = new Logger(GitService.name);
 
   constructor(private readonly config: CouncilConfig) {}
+
+  // git has its own process group, so the signal that stops the service does not reach it.
+  onModuleDestroy(): void {
+    runningStops.forEach((stop) => stop());
+  }
 
   async checkout(target: CheckoutTarget): Promise<string> {
     assertValidTarget(target);
@@ -168,7 +274,7 @@ export class GitService {
     const signal = AbortSignal.timeout(300_000);
 
     try {
-      await mkdir(clonesRoot, { recursive: true, mode: 0o700 });
+      await secureClonesRoot();
       // The last hyphen keeps case 1 away from case 12.
       const prefix = `case-${caseId}-`;
       const earlier = (await readdir(clonesRoot)).filter((name) => name.startsWith(prefix));
@@ -207,11 +313,12 @@ export class GitService {
       while (!(await isMergeBaseProven(directory, baseSha, headSha, signal))) {
         const commits = deepenings.shift();
         if (!commits) {
-          throw new NoMergeBaseError(`no proven merge base of ${baseSha} and ${headSha}`);
+          throw new PermanentError(`no proven merge base of ${baseSha} and ${headSha}`);
         }
 
         await fetch(`--deepen=${commits}`, baseSha, headSha);
       }
+      await assertTreeFits(directory, headSha, signal);
       await git(directory, ['checkout', '--detach', headSha], signal);
 
       return directory;
@@ -220,7 +327,7 @@ export class GitService {
         await this.remove(directory);
       }
 
-      if (error instanceof RetryableError || error instanceof NoMergeBaseError) {
+      if (error instanceof RetryableError || error instanceof PermanentError) {
         throw error;
       }
 
@@ -256,7 +363,6 @@ export class GitService {
           '--no-ext-diff',
           '--no-textconv',
           '--ignore-submodules=none',
-          '--find-renames',
           ...args,
           `${baseSha}...${headSha}`,
           '--',
@@ -264,19 +370,24 @@ export class GitService {
         ],
         signal
       );
-    const allChanges = parseNumstat(await run(['--numstat', '-z'], []));
-    const reviewedChanges = parseNumstat(await run(['--numstat', '-z']));
+    const changes = async (renames: string, pathspecs?: string[]) =>
+      parseNumstat(await run([renames, '--numstat', '-z'], pathspecs));
+    // Without rename detection: with it, the two lists can pair a new file with different sources.
+    const allChanges = await changes('--no-renames', []);
+    const unignored = new Set((await changes('--no-renames')).map(({ path }) => path));
+    const ignoredChanges = allChanges.filter(({ path }) => !unignored.has(path));
+    const reviewedChanges = await changes('--find-renames');
     const binary = new Set(
       reviewedChanges.filter(({ added }) => added === null).map(({ path }) => path)
     );
     // Before the split and the fit: one NUL byte becomes three.
-    const prompt = (await run([`-U${contextLines}`])).replaceAll('\0', '\uFFFD');
+    const prompt = (await run(['--find-renames', `-U${contextLines}`])).replaceAll('\0', '\uFFFD');
     const readable = splitDiff(prompt).filter(({ path }) => !binary.has(path));
     const { text, fits } = fitDiff(readable, byteLimit);
-    const facts = buildPreflightFacts({ allChanges, reviewedChanges, fits });
+    const facts = buildPreflightFacts({ allChanges: ignoredChanges, reviewedChanges, fits });
 
     // Always 3, so the lines a comment can point at do not change with the setting.
-    const files = parseDiff(await run(['-U3']));
+    const files = parseDiff(await run(['--find-renames', '-U3']));
 
     return { text, facts, files };
   }

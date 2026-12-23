@@ -54,6 +54,12 @@ for argument in "$@"; do
   if [ -f '${root}/flood-'"$argument" ]; then
     exec head -c 105000000 /dev/zero
   fi
+  # A child of its own, as git has with git-remote-https; it outlives a signal to the shim alone.
+  if [ -f '${root}/hang-child-'"$argument" ]; then
+    sleep 30 >/dev/null 2>&1 &
+    echo $! > '${root}/child.pid'
+    wait
+  fi
   # exec, so that killing the shim leaves nothing running.
   if [ -f '${root}/hang-'"$argument" ]; then
     exec sleep 30
@@ -64,6 +70,14 @@ exec '${realGit}' -c 'url.file://${root}/remotes/.insteadOf=https://github.com/'
 
 /** A string or bytes is a file, `null` deletes, `submodule` is a pointer to that commit. */
 type Entry = string | Buffer | { linkTo: string } | { submodule: string } | null;
+
+interface Bomb {
+  size: number;
+  copies: number;
+  folders?: number;
+  /** The listed entries are empty folders, and no blob is listed. */
+  emptyFolders?: boolean;
+}
 
 const parseCall = (block: string): GitCall => {
   const lines = block.split('\n');
@@ -165,12 +179,38 @@ export const gitRemote = () => {
 
       return git(work, 'rev-parse', branch);
     },
+    /** A commit on `parent` whose tree lists one blob of `size` bytes, or an empty folder, `copies` x `folders` times. */
+    bomb(parent: string, { size, copies, folders = 0, emptyFolders = false }: Bomb): string {
+      const make = (input: string, ...args: string[]) =>
+        execFileSync(realGit, args, {
+          cwd: work,
+          env: { PATH: originalPath },
+          input,
+          encoding: 'utf8',
+        }).trim();
+      const leaf = emptyFolders
+        ? `040000 tree ${make('', 'mktree')}`
+        : `100644 blob ${make('x'.repeat(size), 'hash-object', '-w', '--stdin')}`;
+      const listing = (count: number, entry: string) =>
+        Array.from({ length: count }, (_value, index) => `${entry}\t${index}\n`).join('');
+      let tree = make(listing(copies, leaf), 'mktree');
+
+      if (folders > 0) {
+        tree = make(listing(folders, `040000 tree ${tree}`), 'mktree');
+      }
+
+      return git(work, 'commit-tree', tree, '-p', parent, '-m', 'bomb');
+    },
     push(sha: string, ref = 'refs/pull/1/head'): void {
       git(work, 'push', '--quiet', '--force', bare, `${sha}:${ref}`);
     },
     /** Every later fetch prints `stderr` and exits 128. */
     failFetch(stderr: string): void {
       writeFileSync(join(root, 'fail-fetch'), stderr);
+    },
+    /** Every later `git checkout` exits 128, so that a tree that gets this far is never written. */
+    failCheckout(): void {
+      writeFileSync(join(root, 'fail-checkout'), 'fatal: broken');
     },
     /** Every later `git diff` prints `stderr` and exits 128. */
     failDiff(stderr: string): void {
@@ -191,6 +231,17 @@ export const gitRemote = () => {
     /** Every later fetch hangs. */
     hangFetch(): void {
       writeFileSync(join(root, 'hang-fetch'), '');
+    },
+    /** Every later fetch starts a child and waits for it. */
+    hangFetchInChild(): void {
+      writeFileSync(join(root, 'hang-child-fetch'), '');
+    },
+    /** The process id of that child, once it runs. */
+    childId(): number | undefined {
+      const file = join(root, 'child.pid');
+      const id = existsSync(file) ? Number(readFileSync(file, 'utf8')) : 0;
+
+      return id > 0 ? id : undefined;
     },
     calls(): GitCall[] {
       return existsSync(log)
