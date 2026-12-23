@@ -6,3 +6,4 @@ coverage
 data
 var
 prisma/client
+docker

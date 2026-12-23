@@ -14,3 +14,17 @@ npm run dev
 ```
 
 `npm test` runs the tests and `npm run qoq:check` the quality gates.
+
+## Docker
+
+The container uses the host's `~/.claude` and `~/.gemini` logins. Run this once before the first `docker compose up`, or Docker creates the missing mount points on the host as root:
+
+```bash
+mkdir -p ~/.claude/{plugins,skills,agents,commands,rules} ~/.gemini/config/{plugins,skills,agents} ~/.gemini/antigravity-cli/{skills,mcp,plugin_data,knowledge}
+touch -a ~/.claude/CLAUDE.md ~/.gemini/GEMINI.md
+for f in ~/.claude/settings.json ~/.gemini/antigravity-cli/settings.json ~/.gemini/config/{config,mcp_config,hooks}.json; do
+  [ -e "$f" ] || echo '{}' > "$f"
+done
+```
+
+Inside the container, the files in `docker/` replace the host's settings, CLAUDE.md, GEMINI.md and agy MCP list and hooks (read-only), and the host's plugins, skills, agents, commands, rules and knowledge folders are empty. Login files are untouched. `~/.gemini/settings.json` is not overridden, because it selects the login method, so anything else set in it still applies. agy runs hooks even with tools denied; that it reads global hooks from `~/.gemini/config/hooks.json` is inferred. None of this is verified with real logins.

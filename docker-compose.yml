@@ -25,10 +25,31 @@ services:
       # Subscription logins. Writable, because the CLIs refresh their tokens.
       - ~/.claude:/home/node/.claude
       - ~/.gemini:/home/node/.gemini
+      # The repo's settings over the host's, so no host allow rule or MCP server applies.
+      - ./docker/claude-settings.json:/home/node/.claude/settings.json:ro
+      - ./docker/empty.md:/home/node/.claude/CLAUDE.md:ro
+      - ./docker/empty.md:/home/node/.gemini/GEMINI.md:ro
+      - ./docker/agy-settings.json:/home/node/.gemini/antigravity-cli/settings.json:ro
+      - ./docker/agy-config.json:/home/node/.gemini/config/config.json:ro
+      - ./docker/agy-mcp-config.json:/home/node/.gemini/config/mcp_config.json:ro
+      - ./docker/agy-hooks.json:/home/node/.gemini/config/hooks.json:ro
       # agy is not on npm, so the host's binary is used.
       - ~/.local/bin/agy:/usr/local/bin/agy:ro
     tmpfs:
       - /tmp/pr-council:uid=1000,gid=1000,mode=700
+      # Empty over the host's extensions.
+      - /home/node/.claude/plugins:uid=1000,gid=1000,mode=700
+      - /home/node/.claude/skills:uid=1000,gid=1000,mode=700
+      - /home/node/.claude/agents:uid=1000,gid=1000,mode=700
+      - /home/node/.claude/commands:uid=1000,gid=1000,mode=700
+      - /home/node/.claude/rules:uid=1000,gid=1000,mode=700
+      - /home/node/.gemini/config/plugins:uid=1000,gid=1000,mode=700
+      - /home/node/.gemini/config/skills:uid=1000,gid=1000,mode=700
+      - /home/node/.gemini/config/agents:uid=1000,gid=1000,mode=700
+      - /home/node/.gemini/antigravity-cli/skills:uid=1000,gid=1000,mode=700
+      - /home/node/.gemini/antigravity-cli/mcp:uid=1000,gid=1000,mode=700
+      - /home/node/.gemini/antigravity-cli/plugin_data:uid=1000,gid=1000,mode=700
+      - /home/node/.gemini/antigravity-cli/knowledge:uid=1000,gid=1000,mode=700
 
 volumes:
   redis-data:
