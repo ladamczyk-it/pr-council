@@ -7,15 +7,8 @@ import { createOctokit } from './create-octokit.js';
 import { GitHubError } from './github-error.js';
 import { GitHubService } from './github.service.js';
 
-import { fakeGitHub } from '../../test/helpers/fakeGitHub.js';
+import { councilCase, fakeGitHub } from '../../test/helpers/fakeGitHub.js';
 
-const councilCase = {
-  id: 12,
-  createdAt: new Date(1766480000000),
-  repo: 'acme/shop',
-  prNumber: 7,
-  headSha: 'a'.repeat(40),
-};
 const claim = { code: 'C1', githubRootCommentId: 500n, githubThreadId: 'thread-500' };
 const marker = '<!-- pr-council:case=12-1766480000000:claim=C1:turn=2 -->';
 const rootComment = { fullDatabaseId: '500', body: 'The claim.', viewerDidAuthor: true };

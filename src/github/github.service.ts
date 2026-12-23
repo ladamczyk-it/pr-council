@@ -13,13 +13,20 @@ type Anchor =
   | { type: 'line'; path: string; startLine: number; endLine: number }
   | { type: 'file'; path: string };
 
+// REST calls the repository `repo`; the GraphQL queries here call it `name`.
+const pullRequestParameters = ({ repo, prNumber }: CouncilCase) => {
+  const [owner, repoName] = repo.split('/');
+
+  return { owner, repo: repoName, pull_number: prNumber };
+};
+
 const lineFields = ({ startLine, endLine }: Extract<Anchor, { type: 'line' }>) => ({
   ...(startLine !== endLine && { start_line: startLine, start_side: 'RIGHT' as const }),
   line: endLine,
   side: 'RIGHT' as const,
 });
 
-interface ThreadComment {
+interface AuthoredBody {
   fullDatabaseId: string;
   body: string;
   viewerDidAuthor: boolean;
@@ -32,10 +39,10 @@ interface Page<Node> {
 
 interface ListedThread {
   id: string;
-  comments: Page<ThreadComment>;
+  comments: Page<AuthoredBody>;
 }
 
-const commentFields = `pageInfo { hasNextPage endCursor }
+const authoredBodyFields = `pageInfo { hasNextPage endCursor }
   nodes { fullDatabaseId body viewerDidAuthor }`;
 
 const threadsQuery = `query ($owner: String!, $name: String!, $number: Int!, $cursor: String) {
@@ -43,7 +50,7 @@ const threadsQuery = `query ($owner: String!, $name: String!, $number: Int!, $cu
     pullRequest(number: $number) {
       reviewThreads(first: 100, after: $cursor) {
         pageInfo { hasNextPage endCursor }
-        nodes { id comments(first: 100) { ${commentFields} } }
+        nodes { id comments(first: 100) { ${authoredBodyFields} } }
       }
     }
   }
@@ -51,7 +58,7 @@ const threadsQuery = `query ($owner: String!, $name: String!, $number: Int!, $cu
 
 const commentsQuery = `query ($threadId: ID!, $cursor: String) {
   node(id: $threadId) {
-    ... on PullRequestReviewThread { comments(first: 100, after: $cursor) { ${commentFields} } }
+    ... on PullRequestReviewThread { comments(first: 100, after: $cursor) { ${authoredBodyFields} } }
   }
 }`;
 
@@ -59,7 +66,7 @@ const reviewsQuery = `query ($owner: String!, $name: String!, $number: Int!, $cu
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       viewerDidAuthor
-      reviews(first: 100, after: $cursor) { ${commentFields} }
+      reviews(first: 100, after: $cursor) { ${authoredBodyFields} }
     }
   }
 }`;
@@ -92,12 +99,12 @@ const finalMarkerFor = ({ id, createdAt }: CouncilCase): string =>
 
 const isMarked =
   (marker: string) =>
-  ({ viewerDidAuthor, body }: ThreadComment): boolean =>
+  ({ viewerDidAuthor, body }: AuthoredBody): boolean =>
     viewerDidAuthor && body.trimEnd().split('\n').at(-1) === marker;
 
 const isComment =
   (commentId: bigint | null) =>
-  ({ fullDatabaseId }: ThreadComment): boolean =>
+  ({ fullDatabaseId }: AuthoredBody): boolean =>
     BigInt(fullDatabaseId) === commentId;
 
 interface OpenedThread {
@@ -163,7 +170,6 @@ export class GitHubService {
       throw new Error(`claim ${claim.code} has no review thread`);
     }
 
-    const [owner, name] = councilCase.repo.split('/');
     const marker = markerFor(councilCase, claim.code, turn);
 
     const thread = await this.threadWithRoot(councilCase, claim);
@@ -181,9 +187,7 @@ export class GitHubService {
 
     try {
       const { data } = await this.octokit.rest.pulls.createReplyForReviewComment({
-        owner,
-        repo: name,
-        pull_number: councilCase.prNumber,
+        ...pullRequestParameters(councilCase),
         comment_id: Number(claim.githubRootCommentId),
         body: buildBody(body, marker),
       });
@@ -206,26 +210,22 @@ export class GitHubService {
   }
 
   async submitReview(councilCase: CouncilCase, event: ReviewEvent, body: string): Promise<bigint> {
-    const { repo, prNumber, headSha } = councilCase;
-    const [owner, name] = repo.split('/');
     const marker = finalMarkerFor(councilCase);
 
-    const existing = await this.findReview(councilCase, marker);
+    const before = await this.readReviewState(councilCase, marker);
 
-    if (existing.id !== undefined) {
-      return existing.id;
+    if (before.markedReviewId !== undefined) {
+      return before.markedReviewId;
     }
 
     let id: number | undefined;
 
     try {
       const { data } = await this.octokit.rest.pulls.createReview({
-        owner,
-        repo: name,
-        pull_number: prNumber,
-        commit_id: headSha,
+        ...pullRequestParameters(councilCase),
+        commit_id: councilCase.headSha,
         // GitHub refuses the other two from the pull request's author.
-        event: existing.isOwnPullRequest ? 'COMMENT' : event,
+        event: before.isOwnPullRequest ? 'COMMENT' : event,
         body: buildBody(body, marker),
       });
       ({ id } = data);
@@ -238,13 +238,13 @@ export class GitHubService {
     }
 
     // The listing gives the exact id: a JSON number rounds a large one.
-    const posted = await this.findReview(councilCase, marker);
+    const { markedReviewId } = await this.readReviewState(councilCase, marker);
 
-    if (posted.id === undefined) {
+    if (markedReviewId === undefined) {
       throw new RetryableError('the new review is not listed yet');
     }
 
-    return posted.id;
+    return markedReviewId;
   }
 
   async getToken(): Promise<string> {
@@ -315,22 +315,14 @@ export class GitHubService {
     return thread?.comments.some(isComment(githubRootCommentId)) ? thread : undefined;
   }
 
-  private async postComment(
-    { repo, prNumber, headSha }: CouncilCase,
-    anchor: Anchor,
-    body: string
-  ): Promise<void> {
-    const [owner, name] = repo.split('/');
-
+  private async postComment(councilCase: CouncilCase, anchor: Anchor, body: string): Promise<void> {
     let id: number | undefined;
 
     try {
       const { data } = await this.octokit.rest.pulls.createReviewComment({
-        owner,
-        repo: name,
-        pull_number: prNumber,
+        ...pullRequestParameters(councilCase),
         body,
-        commit_id: headSha,
+        commit_id: councilCase.headSha,
         path: anchor.path,
         ...(anchor.type === 'line' ? lineFields(anchor) : { subject_type: 'file' as const }),
       });
@@ -360,17 +352,17 @@ export class GitHubService {
     return undefined;
   }
 
-  private async findReview({ repo, prNumber }: CouncilCase, marker: string) {
-    const [owner, name] = repo.split('/');
+  private async readReviewState(councilCase: CouncilCase, marker: string) {
+    const { owner, repo: name, pull_number: number } = pullRequestParameters(councilCase);
     let cursor: string | undefined;
     let isOwnPullRequest: boolean;
 
     do {
       const data = await this.query<{
         repository?: {
-          pullRequest?: { viewerDidAuthor: boolean; reviews?: Page<ThreadComment> };
+          pullRequest?: { viewerDidAuthor: boolean; reviews?: Page<AuthoredBody> };
         };
-      }>('list reviews', reviewsQuery, { owner, name, number: prNumber, cursor });
+      }>('list reviews', reviewsQuery, { owner, name, number, cursor });
       const pullRequest = data?.repository?.pullRequest;
       const page = pullRequest?.reviews;
 
@@ -382,7 +374,10 @@ export class GitHubService {
       isOwnPullRequest = pullRequest.viewerDidAuthor;
 
       if (found) {
-        return { id: BigInt(found.fullDatabaseId), isOwnPullRequest };
+        return {
+          markedReviewId: BigInt(found.fullDatabaseId),
+          isOwnPullRequest,
+        };
       }
 
       cursor = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : undefined;
@@ -393,15 +388,15 @@ export class GitHubService {
 
   // shortcut: reads every comment of the pull request before each write, with no page limit, since a
   // missed comment is posted twice; narrow it when large pull requests use up the rate limit.
-  private async listThreads({ repo, prNumber }: CouncilCase) {
-    const [owner, name] = repo.split('/');
-    const threads: { id: string; comments: ThreadComment[] }[] = [];
+  private async listThreads(councilCase: CouncilCase) {
+    const { owner, repo: name, pull_number: number } = pullRequestParameters(councilCase);
+    const threads: { id: string; comments: AuthoredBody[] }[] = [];
     let cursor: string | undefined;
 
     do {
       const data = await this.query<{
         repository?: { pullRequest?: { reviewThreads?: Page<ListedThread> } };
-      }>('list review threads', threadsQuery, { owner, name, number: prNumber, cursor });
+      }>('list review threads', threadsQuery, { owner, name, number, cursor });
       const page = data?.repository?.pullRequest?.reviewThreads;
 
       if (!page) {
@@ -418,12 +413,12 @@ export class GitHubService {
     return threads;
   }
 
-  private async allComments(threadId: string, first: Page<ThreadComment>) {
+  private async allComments(threadId: string, first: Page<AuthoredBody>) {
     const comments = [...first.nodes];
     let { pageInfo } = first;
 
     while (pageInfo.hasNextPage) {
-      const data = await this.query<{ node?: { comments?: Page<ThreadComment> } }>(
+      const data = await this.query<{ node?: { comments?: Page<AuthoredBody> } }>(
         'list thread comments',
         commentsQuery,
         {

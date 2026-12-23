@@ -11,6 +11,14 @@ export interface FakeThread {
   comments: FakeComment[];
 }
 
+export const councilCase = {
+  id: 12,
+  createdAt: new Date(1766480000000),
+  repo: 'acme/shop',
+  prNumber: 7,
+  headSha: 'a'.repeat(40),
+};
+
 interface RecordedRequest {
   method: string;
   path: string;

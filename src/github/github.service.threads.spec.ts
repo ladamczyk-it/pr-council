@@ -6,16 +6,9 @@ import { createOctokit } from './create-octokit.js';
 import { GitHubError } from './github-error.js';
 import { GitHubService } from './github.service.js';
 
-import { fakeGitHub } from '../../test/helpers/fakeGitHub.js';
+import { councilCase, fakeGitHub } from '../../test/helpers/fakeGitHub.js';
 
-const headSha = 'a'.repeat(40);
-const councilCase = {
-  id: 12,
-  createdAt: new Date(1766480000000),
-  repo: 'acme/shop',
-  prNumber: 7,
-  headSha,
-};
+const { headSha } = councilCase;
 const claim = {
   code: 'C1',
   severity: 'BLOCKER',
