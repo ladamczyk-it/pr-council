@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 
 import { RunnerService } from '#src/adapters/runner.service.js';
+import { UnreviewableError } from '#src/common/unreviewable-error.js';
 import { CouncilConfig, SEVERITIES } from '#src/config/council-config.dto.js';
 import { canAnchor } from '#src/git/diff-lines.js';
 import { GitService } from '#src/git/git.service.js';
@@ -14,7 +15,7 @@ import {
   checkProposedSeverity,
 } from './check-answer.js';
 import { checkCitation } from './citation.js';
-import { finalReviewText, replyText } from './comments.js';
+import { finalReviewText, noticeText, replyText } from './comments.js';
 import { claimsPrompt, defensePrompt, evaluationPrompt, verdictPrompt } from './prompts.js';
 import { askedClaims, decideVerdict, nextRole, type ReviewScope } from './transitions.js';
 
@@ -110,6 +111,19 @@ export class OrchestratorService {
   ) {}
 
   async run(caseId: number): Promise<void> {
+    try {
+      await this.proceed(caseId);
+    } catch (error) {
+      // A case that is over ends quietly: rejecting would overwrite the winner's status.
+      if (error instanceof UnreviewableError && !(await this.postNotice(caseId, error))) {
+        return;
+      }
+
+      throw error;
+    }
+  }
+
+  private async proceed(caseId: number): Promise<void> {
     let path: string | undefined;
     let clone: Clone | undefined;
 
@@ -151,6 +165,23 @@ export class OrchestratorService {
         await this.git.remove(path);
       }
     }
+  }
+
+  /** `false` means the case is over, so no notice was posted. */
+  private async postNotice(caseId: number, error: UnreviewableError): Promise<boolean> {
+    // Logged first: posting can fail, and its error would take this one's place.
+    this.logger.error(`case ${caseId} could not be reviewed: ${error.message}`, error.stack);
+    const loaded = await this.docket.load(caseId);
+
+    // The reloaded `nextRole` is the last one renewed, so the status stays as it is.
+    if (!loaded || !(await this.renew(loaded, loaded.nextRole))) {
+      return false;
+    }
+
+    const body = noticeText(caseId, error.message);
+    await this.github.submitReview(loaded, 'COMMENT', body, 'unreviewable');
+
+    return true;
   }
 
   private async renew({ id }: LoadedCase, role: RoleType): Promise<boolean> {
@@ -235,6 +266,11 @@ export class OrchestratorService {
   private async finalise(loaded: LoadedCase, { payload }: CaseEvent): Promise<void> {
     // Checked and decided in the judge's turn; nothing here is computed again.
     const { event, summary } = payload as unknown as JudgeVerdictDto & { event: ReviewEvent };
+    // The last verdict reply can take a while, and a new commit may have arrived meanwhile.
+    if (!(await this.renew(loaded, 'JUDGE'))) {
+      return;
+    }
+
     const body = finalReviewText(loaded, {
       event,
       verdictSource: loaded.verdictSource as 'CONSENSUS' | 'JUDGE_RULING',
