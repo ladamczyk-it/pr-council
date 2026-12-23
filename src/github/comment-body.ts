@@ -1,5 +1,5 @@
 const ZWSP = '\u200B';
-const LIMIT = 65_536;
+const bodyLengthLimit = 65_536;
 
 const sanitize = (text: string): string =>
   text
@@ -13,12 +13,12 @@ const sanitize = (text: string): string =>
     .replace(/s(?=uggestion)(?<=[`~]{3}(?:(?![\r\n\u2028\u2029])\s)*s)/gi, `$&${ZWSP}`);
 
 export const buildBody = (text: string, marker: string): string => {
-  const sanitized = sanitize(text.slice(0, LIMIT));
+  const sanitized = sanitize(text.slice(0, bodyLengthLimit));
   const whole = `${sanitized}\n\n${marker}`;
-  if (text.length <= LIMIT && whole.length <= LIMIT) {
+  if (text.length <= bodyLengthLimit && whole.length <= bodyLengthLimit) {
     return whole;
   }
   const ending = `\n\n[shortened]\n\n${marker}`;
-  const head = sanitized.slice(0, LIMIT - ending.length).replace(/[\uD800-\uDBFF]$/, '');
+  const head = sanitized.slice(0, bodyLengthLimit - ending.length).replace(/[\uD800-\uDBFF]$/, '');
   return head + ending;
 };

@@ -17,11 +17,16 @@ interface StatusError {
   response?: { headers: Record<string, unknown>; data?: { message?: string } };
 }
 
+const rateLimitText = /rate limit/i;
+
+const hasNoRequestsLeft = (headers: Record<string, unknown> = {}): boolean =>
+  String(headers['x-ratelimit-remaining']) === '0';
+
 const isRateLimited = ({ status, message, response }: StatusError): boolean =>
   status === 403 &&
   (response?.headers['retry-after'] !== undefined ||
-    String(response?.headers['x-ratelimit-remaining']) === '0' ||
-    /rate limit/i.test(message));
+    hasNoRequestsLeft(response?.headers) ||
+    rateLimitText.test(message));
 
 const isTransient = (error: StatusError): boolean =>
   error.status >= 500 ||
@@ -44,9 +49,7 @@ const retryAtFrom = (headers: Record<string, unknown> = {}): Date | undefined =>
 
   const reset = Number(headers['x-ratelimit-reset'] ?? Number.NaN);
 
-  return String(headers['x-ratelimit-remaining']) === '0' && Number.isFinite(reset)
-    ? new Date(reset * 1000)
-    : undefined;
+  return hasNoRequestsLeft(headers) && Number.isFinite(reset) ? new Date(reset * 1000) : undefined;
 };
 
 // Only the code or name: the text of a transport error can quote the token.
@@ -89,7 +92,7 @@ const fromGraphqlError = (operation: string, { errors, headers }: GraphqlError):
   const message = `${operation} failed: ${errors.map((error) => error.message).join('; ')}`;
   const isTransientFailure = errors.some(
     ({ type, message: text }) =>
-      type === 'RATE_LIMITED' || /rate limit/i.test(text ?? '') || !permanentTypes.has(type ?? '')
+      type === 'RATE_LIMITED' || rateLimitText.test(text ?? '') || !permanentTypes.has(type ?? '')
   );
 
   return isTransientFailure

@@ -1,6 +1,6 @@
 import { jest } from '@jest/globals';
 import { generateKeyPairSync } from 'node:crypto';
-import { createOctokit } from '#src/github/create-octokit.js';
+import { createOctokit } from './create-octokit.js';
 
 const realFetch = globalThis.fetch;
 const fetchStub = jest.fn<typeof fetch>();

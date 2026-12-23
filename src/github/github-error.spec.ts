@@ -1,6 +1,6 @@
 import { jest } from '@jest/globals';
 import { RetryableError } from '#src/common/retryable-error.js';
-import { GitHubError, toCouncilError } from '#src/github/github-error.js';
+import { GitHubError, toCouncilError } from './github-error.js';
 
 const httpError = (status: number, message: string, headers: Record<string, string> = {}) =>
   Object.assign(new Error(message), {

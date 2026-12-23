@@ -1,4 +1,4 @@
-import { RetryableError } from '#src/common/retryable-error.js';
+import { RetryableError } from './retryable-error.js';
 
 describe('RetryableError', () => {
   it('keeps a given retryAt', () => {
