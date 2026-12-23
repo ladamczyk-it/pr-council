@@ -76,3 +76,21 @@ describe('CouncilConfig.diff', () => {
     expect(result.diff.context_lines).toBe(0);
   });
 });
+
+describe('CouncilConfig.max_turns', () => {
+  it('rejects a max_turns of 1, which would leave the attorney silent', async () => {
+    const plain = config();
+    plain.max_turns = 1;
+
+    await expect(parseAndValidate(CouncilConfig, plain)).rejects.toThrow('max_turns');
+  });
+
+  it('accepts a max_turns of 2', async () => {
+    const plain = config();
+    plain.max_turns = 2;
+
+    const result = await parseAndValidate(CouncilConfig, plain);
+
+    expect(result.max_turns).toBe(2);
+  });
+});

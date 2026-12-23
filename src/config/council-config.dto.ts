@@ -93,7 +93,7 @@ class DiffConfig {
 
 export class CouncilConfig {
   @IsInt()
-  @Min(1)
+  @Min(2)
   max_turns: number;
 
   @IsArray()
