@@ -102,6 +102,14 @@ describe('role outputs', () => {
     );
   });
 
+  it.each(['startLine', 'endLine'])('a claim with %s null is refused', async (field) => {
+    const claim = { ...completeClaims.claims[0], [field]: null };
+
+    await expect(parseAndValidate(ProsecutorClaimsDto, { claims: [claim] })).rejects.toThrow(
+      `claims.0.${field}`
+    );
+  });
+
   it('a claim with an unknown key is refused', async () => {
     const claim = { ...completeClaims.claims[0], confidence: 0.9 };
 

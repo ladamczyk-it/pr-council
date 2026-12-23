@@ -5,9 +5,9 @@ import {
   IsInt,
   IsNotEmpty,
   IsObject,
-  IsOptional,
   IsString,
   Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 
@@ -18,12 +18,12 @@ class ProsecutorClaim {
   @IsNotEmpty()
   file: string;
 
-  @IsOptional()
+  @ValidateIf((_claim, value) => value !== undefined)
   @IsInt()
   @Min(1)
   startLine?: number;
 
-  @IsOptional()
+  @ValidateIf((_claim, value) => value !== undefined)
   @IsInt()
   @Min(1)
   endLine?: number;

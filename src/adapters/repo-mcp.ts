@@ -65,7 +65,10 @@ const tools = allTools.filter(({ name }) => allowedNames.includes(name));
 const resultByteLimit = 100_000;
 const fileByteLimit = 10_000_000;
 
-function cutToLimit(lines: string[], howToContinue: (keptLines: number) => string): string {
+function cutToLimit(
+  lines: string[],
+  howToContinue: (keptLines: number, isCutInside: boolean) => string
+): string {
   let byteCount = 0;
   let keptLines = 0;
 
@@ -87,7 +90,9 @@ function cutToLimit(lines: string[], howToContinue: (keptLines: number) => strin
       ? [Buffer.from(lines[0]).subarray(0, resultByteLimit).toString()]
       : lines.slice(0, keptLines);
 
-  return [...kept, `[cut at ${resultByteLimit} bytes; ${howToContinue(kept.length)}]`].join('\n');
+  const notice = `[cut at ${resultByteLimit} bytes; ${howToContinue(kept.length, keptLines === 0)}]`;
+
+  return [...kept, notice].join('\n');
 }
 
 const execFileAsync = promisify(execFile);
@@ -155,7 +160,18 @@ async function read({ path, startLine = 1 }: ToolArguments): Promise<string> {
 
   return cutToLimit(
     lines.map((line, index) => `${index + 1}\t${line}`).slice(startLine - 1),
-    (keptLines) => `call read with startLine ${startLine + keptLines} for the rest`
+    (keptLines, isCutInside) => {
+      const nextStartLine = startLine + keptLines;
+      const readOn = `call read with startLine ${nextStartLine}`;
+
+      if (!isCutInside) {
+        return `${readOn} for the rest`;
+      }
+
+      const lost = `the rest of line ${startLine} can't be read`;
+
+      return nextStartLine > lines.length ? lost : `${lost}; ${readOn} for the lines after it`;
+    }
   );
 }
 

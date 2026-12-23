@@ -56,6 +56,7 @@ beforeAll(() => {
   mkdirSync(join(workspace, 'clone-other'));
   writeFileSync(join(workspace, 'clone-other/file.txt'), 'secret\n');
   writeFileSync(join(clonePath, 'minified.js'), `${'x'.repeat(150_000)}\nafter\n`);
+  writeFileSync(join(clonePath, 'oneline.js'), `${'y'.repeat(150_000)}\n`);
   writeFileSync(join(clonePath, 'zażółć.md'), 'text\n');
   writeFileSync(join(clonePath, '.gitattributes'), 'marked.txt -diff\n');
   writeFileSync(join(clonePath, 'marked.txt'), 'thimble\n');
@@ -233,6 +234,26 @@ describe('repository server', () => {
 
     expect(text).toMatch(/^1\tx+\n\[cut at 100000 bytes; .*startLine 2 /);
     expect(Buffer.byteLength(text.split('\n')[0])).toBeLessThanOrEqual(100_000);
+  });
+
+  it('says the rest of a single line cannot be read and names no startLine', async () => {
+    start();
+
+    const { text } = await callTool('read', { path: 'oneline.js' });
+    const [, notice] = text.split('\n');
+
+    expect(notice).toContain("the rest of line 1 can't be read");
+    expect(notice).not.toContain('startLine');
+  });
+
+  it('says a cut first line cannot be read further and names the next line', async () => {
+    start();
+
+    const { text } = await callTool('read', { path: 'minified.js' });
+    const [, notice] = text.split('\n');
+
+    expect(notice).toContain("the rest of line 1 can't be read");
+    expect(notice).toContain('startLine 2 ');
   });
 
   it('lists a non-ASCII path the way read accepts it', async () => {
