@@ -5,7 +5,6 @@ import type { ClassConstructor } from 'class-transformer';
 
 import { RetryableError } from '#src/common/retryable-error.js';
 import { parseAndValidate } from '#src/common/validate-dto.js';
-
 import { CouncilConfig, type RoleConfig } from '#src/config/council-config.dto.js';
 
 import { AgyAdapter } from './agy.adapter.js';
