@@ -12,7 +12,7 @@ import type { ReviewEvent } from '#src/github/github.service.js';
 
 import type { ReviewScope } from './transitions.js';
 
-export type NewClaim = Pick<
+type NewClaim = Pick<
   Claim,
   'code' | 'filePath' | 'startLine' | 'endLine' | 'subjectType' | 'severity' | 'title' | 'objection'
 >;

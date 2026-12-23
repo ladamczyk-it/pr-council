@@ -266,6 +266,7 @@ export class OrchestratorService {
   private async finalise(loaded: LoadedCase, { payload }: CaseEvent): Promise<void> {
     // Checked and decided in the judge's turn; nothing here is computed again.
     const { event, summary } = payload as unknown as JudgeVerdictDto & { event: ReviewEvent };
+
     // The last verdict reply can take a while, and a new commit may have arrived meanwhile.
     if (!(await this.renew(loaded, 'JUDGE'))) {
       return;
