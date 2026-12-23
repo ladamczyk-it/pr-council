@@ -123,8 +123,13 @@ const git = (
       return;
     }
 
+    // Out of file handles there is no pid, no stream and no 'close': 'error' is all that comes.
+    child.on('error', ({ code }: NodeJS.ErrnoException) => fail(String(code), code));
+    if (child.pid === undefined) {
+      return;
+    }
+
     const stop = superviseProcessGroup(child);
-    let startCode: string | undefined;
     let overflowed = false;
 
     const collect = (stream: Readable): Buffer[] => {
@@ -148,9 +153,6 @@ const git = (
 
     signal.addEventListener('abort', stop, { once: true });
     runningStops.add(stop);
-    child.on('error', (error: NodeJS.ErrnoException) => {
-      startCode = error.code;
-    });
     child.on('close', (exitCode, killedBy) => {
       signal.removeEventListener('abort', stop);
       runningStops.delete(stop);
@@ -170,11 +172,8 @@ const git = (
       const scrubbed = token
         ? printed.replaceAll(token, '***').replaceAll(encodeToken(token), '***')
         : printed;
-      // git prints nothing when it cannot start or is killed.
-      fail(
-        scrubbed.slice(-800) || String(startCode ?? killedBy ?? exitCode),
-        startCode ?? exitCode
-      );
+      // git prints nothing when it is killed.
+      fail(scrubbed.slice(-800) || String(killedBy ?? exitCode), exitCode);
     });
   });
 
