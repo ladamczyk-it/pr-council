@@ -27,20 +27,24 @@ export const git = (directory: string, ...args: string[]): string =>
     stdio: 'pipe',
   }).trim();
 
-// Runs in the shim; it logs each call, and fails a fetch when the failure file exists.
-const shim = (realGit: string, remotes: string, log: string, failure: string): string => `#!/bin/sh
+// Runs in the shim; it logs each call, and fails or hangs a command that has a file for it.
+const shim = (realGit: string, root: string): string => `#!/bin/sh
 {
   for argument in "$@"; do printf 'arg %s\\n' "$argument"; done
   env | sed 's/^/env /'
   echo end
-} >> '${log}'
+} >> '${root}/calls.log'
 for argument in "$@"; do
-  if [ "$argument" = fetch ] && [ -f '${failure}' ]; then
-    cat '${failure}' >&2
+  if [ -f '${root}/fail-'"$argument" ]; then
+    cat '${root}/fail-'"$argument" >&2
     exit 128
   fi
+  # exec, so that killing the shim leaves nothing running.
+  if [ -f '${root}/hang-'"$argument" ]; then
+    exec sleep 30
+  fi
 done
-exec '${realGit}' -c 'url.file://${remotes}/.insteadOf=https://github.com/' "$@"
+exec '${realGit}' -c 'url.file://${root}/remotes/.insteadOf=https://github.com/' "$@"
 `;
 
 const parseCall = (block: string): GitCall => {
@@ -67,7 +71,6 @@ export const gitRemote = () => {
   const work = join(root, 'work');
   const bin = join(root, 'bin');
   const log = join(root, 'calls.log');
-  const failure = join(root, 'fetch-failure');
   const realGit = execFileSync('sh', ['-c', 'command -v git'], {
     env: { PATH: originalPath },
     encoding: 'utf8',
@@ -77,9 +80,8 @@ export const gitRemote = () => {
   git(bare, 'init', '--bare');
   git(bare, 'config', 'uploadpack.allowAnySHA1InWant', 'true');
   git(work, 'init');
-  writeFileSync(join(bin, 'git'), shim(realGit, join(root, 'remotes'), log, failure), {
-    mode: 0o755,
-  });
+  writeFileSync(join(bin, 'git'), shim(realGit, root), { mode: 0o755 });
+  let chains = 0;
 
   return {
     /** Removed with the remote, so a spec may put its own files here. */
@@ -106,12 +108,46 @@ export const gitRemote = () => {
 
       return git(work, 'rev-parse', 'HEAD');
     },
+    /**
+     * `count` empty commits on top of `parent`, or from a new root without one; the first of them
+     * also merges `merged`. Returns the last SHA.
+     */
+    chain(count: number, parent?: string, merged?: string): string {
+      chains += 1;
+      const branch = `refs/heads/chain-${chains}`;
+      const time = Math.floor(Date.now() / 1000);
+      const stream = Array.from({ length: count }, (_value, index) =>
+        [
+          `commit ${branch}`,
+          `committer spec <spec@example.com> ${time} +0000`,
+          `data <<END\n${branch} ${index}\nEND`,
+          ...(index === 0 && parent ? [`from ${parent}`] : []),
+          ...(index === 0 && merged ? [`merge ${merged}`] : []),
+          '',
+        ].join('\n')
+      ).join('\n');
+      execFileSync(realGit, ['fast-import', '--quiet'], {
+        cwd: work,
+        env: { PATH: originalPath },
+        input: stream,
+      });
+
+      return git(work, 'rev-parse', branch);
+    },
     push(sha: string, ref = 'refs/pull/1/head'): void {
       git(work, 'push', '--quiet', '--force', bare, `${sha}:${ref}`);
     },
     /** Every later fetch prints `stderr` and exits 128. */
     failFetch(stderr: string): void {
-      writeFileSync(failure, stderr);
+      writeFileSync(join(root, 'fail-fetch'), stderr);
+    },
+    /** Every later `git merge-base` exits 128. */
+    failMergeBase(): void {
+      writeFileSync(join(root, 'fail-merge-base'), 'fatal: broken');
+    },
+    /** Every later fetch hangs. */
+    hangFetch(): void {
+      writeFileSync(join(root, 'hang-fetch'), '');
     },
     calls(): GitCall[] {
       return existsSync(log)

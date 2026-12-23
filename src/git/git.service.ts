@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, resolve as resolvePath } from 'node:path';
 
 import { Injectable, Logger } from '@nestjs/common';
@@ -28,6 +29,18 @@ const gitSettings = [
   'maintenance.auto=false',
 ].flatMap((setting) => ['-c', setting]);
 
+class GitFailure extends RetryableError {
+  constructor(
+    message: string,
+    readonly exitCode: unknown
+  ) {
+    super(message);
+  }
+}
+
+// Not retryable: the same commits would give the same answer.
+class NoMergeBaseError extends Error {}
+
 const assertValidTarget = ({ repo, baseSha, headSha }: CheckoutTarget): void => {
   if (!repoPattern.test(repo) || repo.split('/').some((part) => part === '.' || part === '..')) {
     throw new Error(`invalid repository name: ${JSON.stringify(repo)}`);
@@ -48,7 +61,12 @@ const authorization = (token: string): NodeJS.ProcessEnv => ({
 const encodeToken = (token: string): string =>
   Buffer.from(`x-access-token:${token}`).toString('base64');
 
-const git = (directory: string, args: string[], token?: string): Promise<string> =>
+const git = (
+  directory: string,
+  args: string[],
+  signal: AbortSignal,
+  token?: string
+): Promise<string> =>
   new Promise((resolve, reject) => {
     const env = {
       PATH: process.env.PATH,
@@ -60,7 +78,7 @@ const git = (directory: string, args: string[], token?: string): Promise<string>
     execFile(
       'git',
       [...gitSettings, ...args],
-      { cwd: directory, env, maxBuffer: 100 * 1024 ** 2 },
+      { cwd: directory, env, maxBuffer: 100 * 1024 ** 2, signal },
       (error, stdout, stderr) => {
         if (!error) {
           resolve(stdout);
@@ -72,10 +90,55 @@ const git = (directory: string, args: string[], token?: string): Promise<string>
         const scrubbed = token
           ? stderr.replaceAll(token, '***').replaceAll(encodeToken(token), '***')
           : stderr;
-        reject(new RetryableError(`git ${args[0]} failed: ${scrubbed.slice(-800)}`));
+        const reason = signal.aborted ? 'the time limit ran out' : scrubbed.slice(-800);
+        reject(new GitFailure(`git ${args[0]} failed: ${reason}`, error.code));
       }
     );
   });
+
+// In a shallow clone `merge-base` can answer a commit that is too old. The answer holds when the
+// history was cut at none of the commits between it and the two sides.
+const isMergeBaseProven = async (
+  directory: string,
+  baseSha: string,
+  headSha: string,
+  signal: AbortSignal
+): Promise<boolean> => {
+  const mergeBase = await git(directory, ['merge-base', baseSha, headSha], signal).catch(
+    (error: unknown) => {
+      if (error instanceof GitFailure && error.exitCode === 1) {
+        return;
+      }
+
+      throw error;
+    }
+  );
+  // Git removes the file once the history is complete.
+  const shallow = existsSync(`${directory}/.git/shallow`)
+    ? await readFile(`${directory}/.git/shallow`, 'utf8')
+    : undefined;
+
+  if (shallow === undefined) {
+    if (!mergeBase) {
+      throw new NoMergeBaseError(`${baseSha} and ${headSha} share no history`);
+    }
+
+    return true;
+  }
+
+  if (!mergeBase) {
+    return false;
+  }
+
+  const newer = await git(
+    directory,
+    ['rev-list', baseSha, headSha, `^${mergeBase.trim()}`],
+    signal
+  );
+  const cutAt = new Set(shallow.trim().split('\n'));
+
+  return !newer.split('\n').some((commit) => cutAt.has(commit));
+};
 
 @Injectable()
 export class GitService {
@@ -87,6 +150,8 @@ export class GitService {
     assertValidTarget(target);
     const { caseId, repo, prNumber, baseSha, headSha, token } = target;
     let directory: string | undefined;
+    // One limit for all the git steps together.
+    const signal = AbortSignal.timeout(300_000);
 
     try {
       await mkdir(clonesRoot, { recursive: true, mode: 0o700 });
@@ -97,7 +162,7 @@ export class GitService {
         earlier.map((name) => rm(`${clonesRoot}/${name}`, { recursive: true, force: true }))
       );
       directory = await mkdtemp(`${clonesRoot}/${prefix}`);
-      await git(directory, ['init']);
+      await git(directory, ['init'], signal);
       // Outranks the PR's .gitattributes, so checkout writes the committed bytes.
       await mkdir(`${directory}/.git/info`, { recursive: true });
       await writeFile(
@@ -105,23 +170,35 @@ export class GitService {
         '* !diff !text !eol !ident !filter !working-tree-encoding\n'
       );
       const clone = directory;
-      const fetch = (...refs: string[]) =>
+      const fetch = (depth: string, ...refs: string[]) =>
         git(
           clone,
           [
             'fetch',
-            '--depth=50',
+            depth,
             '--no-tags',
             '--no-recurse-submodules',
             `https://github.com/${repo}.git`,
             ...refs,
           ],
+          signal,
           token
         );
-      await fetch(baseSha, `refs/pull/${prNumber}/head`);
+      await fetch('--depth=50', baseSha, `refs/pull/${prNumber}/head`);
       // A force push can drop headSha from the PR ref.
-      await git(directory, ['cat-file', '-e', headSha]).catch(() => fetch(headSha));
-      await git(directory, ['checkout', '--detach', headSha]);
+      await git(directory, ['cat-file', '-e', headSha], signal).catch(() =>
+        fetch('--depth=50', headSha)
+      );
+      const deepenings = [200, 1000, 5000];
+      while (!(await isMergeBaseProven(directory, baseSha, headSha, signal))) {
+        const commits = deepenings.shift();
+        if (!commits) {
+          throw new NoMergeBaseError(`no proven merge base of ${baseSha} and ${headSha}`);
+        }
+
+        await fetch(`--deepen=${commits}`, baseSha, headSha);
+      }
+      await git(directory, ['checkout', '--detach', headSha], signal);
 
       return directory;
     } catch (error) {
@@ -129,7 +206,7 @@ export class GitService {
         await this.remove(directory);
       }
 
-      if (error instanceof RetryableError) {
+      if (error instanceof RetryableError || error instanceof NoMergeBaseError) {
         throw error;
       }
 
