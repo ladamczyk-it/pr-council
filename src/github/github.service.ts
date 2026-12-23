@@ -191,6 +191,59 @@ export class GitHubService {
     }
   }
 
+  async getToken(): Promise<string> {
+    let auth: unknown;
+
+    try {
+      // Without `refresh`, a cached App token can be 59 of its 60 minutes old.
+      auth = await this.octokit.auth({ type: 'installation', refresh: true });
+    } catch (error) {
+      throw toCouncilError('get token', error);
+    }
+
+    const { token } = (auth ?? {}) as { token?: string };
+
+    if (!token) {
+      throw new RetryableError('get token returned no token');
+    }
+
+    return token;
+  }
+
+  async resolveThread(threadId: string): Promise<boolean> {
+    return this.setResolved('resolveReviewThread', threadId);
+  }
+
+  async reopenThread(threadId: string): Promise<boolean> {
+    return this.setResolved('unresolveReviewThread', threadId);
+  }
+
+  // A refusal must not stop the case, so it is a `false`, not an error.
+  private async setResolved(mutation: string, threadId: string): Promise<boolean> {
+    try {
+      const data = await this.query<Record<string, { thread?: unknown } | undefined>>(
+        mutation,
+        `mutation ($threadId: ID!) { ${mutation}(input: { threadId: $threadId }) { thread { id } } }`,
+        { threadId }
+      );
+
+      if (!data?.[mutation]?.thread) {
+        throw new RetryableError(`${mutation} returned no thread`);
+      }
+    } catch (error) {
+      const reason = error instanceof GitHubError ? error.reason : undefined;
+
+      if (reason !== 'refused' && reason !== 'missing') {
+        throw error;
+      }
+
+      this.logger.warn(`${(error as Error).message}; thread ${threadId} stays as it is`);
+      return false;
+    }
+
+    return true;
+  }
+
   // Someone may delete the council's comment during the debate; the review goes on without it.
   private warnDeleted(code: string): void {
     this.logger.warn(`the review comment of ${code} was deleted; reply not posted`);
@@ -261,7 +314,7 @@ export class GitHubService {
     do {
       const data = await this.query<{
         repository?: { pullRequest?: { reviewThreads?: Page<ListedThread> } };
-      }>(threadsQuery, { owner, name, number: prNumber, cursor });
+      }>('list review threads', threadsQuery, { owner, name, number: prNumber, cursor });
       const page = data?.repository?.pullRequest?.reviewThreads;
 
       if (!page) {
@@ -283,10 +336,14 @@ export class GitHubService {
     let { pageInfo } = first;
 
     while (pageInfo.hasNextPage) {
-      const data = await this.query<{ node?: { comments?: Page<ThreadComment> } }>(commentsQuery, {
-        threadId,
-        cursor: pageInfo.endCursor,
-      });
+      const data = await this.query<{ node?: { comments?: Page<ThreadComment> } }>(
+        'list thread comments',
+        commentsQuery,
+        {
+          threadId,
+          cursor: pageInfo.endCursor,
+        }
+      );
       const page = data?.node?.comments;
 
       if (!page) {
@@ -300,11 +357,15 @@ export class GitHubService {
     return comments;
   }
 
-  private async query<Data>(query: string, variables: Record<string, unknown>): Promise<Data> {
+  private async query<Data>(
+    operation: string,
+    query: string,
+    variables: Record<string, unknown>
+  ): Promise<Data> {
     try {
       return await this.octokit.graphql<Data>(query, variables);
     } catch (error) {
-      throw toCouncilError('list review threads', error);
+      throw toCouncilError(operation, error);
     }
   }
 }

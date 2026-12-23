@@ -38,7 +38,14 @@ export const fakeGitHub = () => {
   const requests: RecordedRequest[] = [];
   /** Given to the next posts, in order, in place of the usual answer. */
   const postAnswers: { response: Response; isStored: boolean; meanwhile?: () => void }[] = [];
+  /** Given to the next GraphQL requests, in order, in place of the usual answer. */
+  const graphqlAnswers: Response[] = [];
+  /** Given to the next token requests, in order, in place of a new token. */
+  const tokenAnswers: Response[] = [];
+  let tokenCount = 0;
   const github = {
+    graphqlAnswers,
+    tokenAnswers,
     threads,
     reviews,
     requests,
@@ -55,6 +62,9 @@ export const fakeGitHub = () => {
     /** A success answer with this text; `isStored` says whether the comment was created. */
     answerPost: (text: string, isStored: boolean) =>
       postAnswers.push({ response: json(text, 201), isStored }),
+    /** A GraphQL error of this type, as GitHub sends it: status 200. */
+    failGraphql: (type?: string) =>
+      graphqlAnswers.push(json(JSON.stringify({ errors: [{ type, message: 'Refused' }] }))),
     restore: () => {
       globalThis.fetch = realFetch;
     },
@@ -113,9 +123,33 @@ export const fakeGitHub = () => {
       : json('{"message":"Not Found"}', 404);
   };
 
+  const answerGraphql = ({ query, variables }: { query: string; variables: object }) => {
+    const mutation = /^mutation\b[^{]*\{\s*(\w+)/.exec(query)?.[1];
+    const data = mutation
+      ? { [mutation]: { thread: { id: (variables as { threadId: string }).threadId } } }
+      : graphql(variables);
+
+    return graphqlAnswers.shift() ?? json(JSON.stringify({ data }));
+  };
+
+  // Each request gets a new token: `ghs_1`, `ghs_2` and so on.
+  const installationToken = (): Response =>
+    json(
+      JSON.stringify({
+        token: `ghs_${++tokenCount}`,
+        expires_at: '2999-01-01T00:00:00Z',
+        permissions: {},
+      }),
+      201
+    );
+
   const answer = ({ method, path, body }: RecordedRequest): Response => {
     if (method === 'POST' && path === '/graphql') {
-      return json(JSON.stringify({ data: graphql(body?.variables as object) }));
+      return answerGraphql(body as { query: string; variables: object });
+    }
+
+    if (method === 'POST' && path.endsWith('/access_tokens')) {
+      return tokenAnswers.shift() ?? installationToken();
     }
 
     if (method === 'POST' && /\/pulls\/\d+\/comments$/.test(path)) {
