@@ -27,3 +27,11 @@ _Avoid_: Metadata, stats
 **Anchor**:
 The place in a pull request a comment is attached to: a range of lines, or a whole file.
 _Avoid_: Position, location
+
+**Thread**:
+The discussion of one claim, attached to an anchor in the pull request.
+_Avoid_: Conversation, discussion
+
+**Marker**:
+The hidden note in everything the council posts that says which case, claim and turn it belongs to.
+_Avoid_: Tag, signature
