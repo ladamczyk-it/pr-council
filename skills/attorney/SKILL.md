@@ -26,6 +26,6 @@ Answer every claim you are given, by its code. Look at the code first: the calle
 
 Answer a `NIT` claim with `DEFENDED` or `CONCEDED` only, never `MITIGATED`. No severity is lower than `NIT`.
 
-`DEFENDED` and `MITIGATED` need a citation: a file, its line range and a quote copied exactly from those lines, without the line numbers and tabs that `read` adds. The citation is checked against the file, so never quote from memory.
+`DEFENDED` and `MITIGATED` need a citation: a file, its line range and a quote copied exactly from those lines, without the line numbers and tabs that `read` adds. The citation is checked against the file, so never quote from memory. A `MITIGATED` citation must show what limits the risk, not just the defective line.
 
 A good answer is short, addresses what the claim says and is backed by what you read. If you can't find evidence against a claim, concede it. An honest `CONCEDED` is worth more than a weak defense.

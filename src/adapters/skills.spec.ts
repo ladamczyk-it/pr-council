@@ -38,6 +38,12 @@ describe('starter skills', () => {
     );
   });
 
+  it("the attorney's skill wants a MITIGATED citation to show the limit", () => {
+    expect(readSkill('attorney')).toContain(
+      'A `MITIGATED` citation must show what limits the risk, not just the defective line.'
+    );
+  });
+
   it("the judge's skill names both rulings", () => {
     const skill = readSkill('judge');
 
