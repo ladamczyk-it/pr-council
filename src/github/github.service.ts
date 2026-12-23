@@ -3,7 +3,7 @@ import { Octokit } from '@octokit/rest';
 
 import { RetryableError } from '#src/common/retryable-error.js';
 
-import { buildBody } from './comment-body.js';
+import { buildBody, roleLabels } from './comment-body.js';
 import { GitHubError, toCouncilError } from './github-error.js';
 
 import type { Case, Claim } from '#generated/prisma/client.js';
@@ -129,7 +129,10 @@ export class GitHubService {
       this.postComment(
         councilCase,
         at,
-        buildBody([title, ...lineNote(at, claim), claim.objection].join('\n\n'), marker)
+        buildBody(
+          [roleLabels.PROSECUTOR, title, ...lineNote(at, claim), claim.objection].join('\n\n'),
+          marker
+        )
       );
 
     const existing = await this.findMarked(councilCase, marker);

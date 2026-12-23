@@ -1,3 +1,11 @@
+import type { RoleType } from '#generated/prisma/client.js';
+
+export const roleLabels: Record<RoleType, string> = {
+  PROSECUTOR: '🔍 Prosecutor',
+  ATTORNEY: '🛡️ Attorney',
+  JUDGE: '⚖️ Judge',
+};
+
 const ZWSP = '\u200B';
 const bodyLengthLimit = 65_536;
 
