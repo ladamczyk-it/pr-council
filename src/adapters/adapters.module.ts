@@ -1,5 +1,11 @@
 import { Module } from '@nestjs/common';
 
-// Filled in by plans/01-runner-adapters.prompt.md
-@Module({})
+import { AgyAdapter } from './agy.adapter.js';
+import { ClaudeAdapter } from './claude.adapter.js';
+import { RunnerService } from './runner.service.js';
+
+@Module({
+  providers: [ClaudeAdapter, AgyAdapter, RunnerService],
+  exports: [RunnerService],
+})
 export class AdaptersModule {}
