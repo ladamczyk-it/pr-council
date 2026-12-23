@@ -12,6 +12,8 @@ describe('buildBody sanitizing', () => {
     ['mention in a URL', 'https://a.b/@user', 'https://a.b/%40user'],
     ['encoded number', '&#64;user', '&\u200B#64;user'],
     ['encoded name', '&commat;user', '&\u200Bcommat;user'],
+    ['encoded tab', '```&Tab;suggestion', '```&\u200BTab;suggestion'],
+    ['encoded newline', '```&NewLine;suggestion', '```&\u200BNewLine;suggestion'],
     ['comment', '<!--', '<\u200B!--'],
     ['tag', '<img>', '<\u200Bimg>'],
     ['closing tag', '</div>', '<\u200B/div>'],
@@ -36,6 +38,7 @@ describe('buildBody leaving text alone', () => {
   it.each([
     '<https://a.b>',
     'a < b',
+    '&tab; &newline;',
     'src/a.ts',
     'a suggestion for later',
     '```ts\nconst a = 1;\n```',
