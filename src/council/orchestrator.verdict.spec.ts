@@ -112,14 +112,17 @@ describe('no claims', () => {
 });
 
 describe('an empty diff text', () => {
-  it('runs only the judge and reviews with a comment', async () => {
-    const id = await council.createCase();
-    const coverage = { full: 0, partial: 0, too_large: 0, binary: 0, ignored: 1 };
+  const coverage = { full: 0, partial: 0, too_large: 0, binary: 0, ignored: 1 };
+  const showNoText = () =>
     council.git.diff.mockResolvedValueOnce({
       text: '',
       facts: { ...facts, files: [facts.files[1]], coverage },
       files: new Map(),
     });
+
+  it('runs only the judge and reviews with a comment', async () => {
+    const id = await council.createCase();
+    showNoText();
     council.answers.push(verdict('Nothing to read.'));
 
     await council.orchestrator.run(id);
@@ -131,6 +134,40 @@ describe('an empty diff text', () => {
       status: 'RESOLVED_COMMENTED',
       events: [{ turn: 1, role: 'JUDGE', payload: { event: 'COMMENT', scope: { coverage } } }],
     });
+  });
+
+  const failTheJudge = async () => {
+    const id = await council.createCase();
+    showNoText();
+    council.answers.push(new Error('the judge is down'));
+    await expect(council.orchestrator.run(id)).rejects.toThrow('the judge is down');
+
+    return id;
+  };
+
+  it('asks the prosecutor first once the diff has text', async () => {
+    const id = await failTheJudge();
+    council.answers.push(
+      claimsAnswer(claim('Blocking', { severity: 'BLOCKER' })),
+      defense(['C1', 'CONCEDED']),
+      verdict('It stands.')
+    );
+
+    await council.orchestrator.run(id);
+
+    expect(tasks()).toStrictEqual(['verdict', 'claims', 'defense', 'verdict']);
+    expect(reviewEvents()).toStrictEqual(['REQUEST_CHANGES']);
+  });
+
+  it('asks only the judge again while the diff has no text', async () => {
+    const id = await failTheJudge();
+    showNoText();
+    council.answers.push(verdict('Nothing to read.'));
+
+    await council.orchestrator.run(id);
+
+    expect(tasks()).toStrictEqual(['verdict', 'verdict']);
+    expect(reviewEvents()).toStrictEqual(['COMMENT']);
   });
 });
 

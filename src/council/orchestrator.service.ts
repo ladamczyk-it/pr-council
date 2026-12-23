@@ -206,7 +206,9 @@ export class OrchestratorService {
 
   /** `false` ends the run: the case or the turn is no longer ours. */
   private async takeTurn(loaded: LoadedCase, clone: Clone): Promise<boolean> {
-    const role = loaded.currentTurn === 0 && clone.text === '' ? 'JUDGE' : loaded.nextRole;
+    // Before turn 1 the saved `nextRole` may come from a failed run that saw another diff.
+    const opener = clone.text === '' ? 'JUDGE' : 'PROSECUTOR';
+    const role = loaded.currentTurn === 0 ? opener : loaded.nextRole;
 
     // The checkout can take minutes, so the lock is renewed again before the CLI starts.
     if (!(await this.renew(loaded, role))) {
