@@ -1,3 +1,4 @@
+// inclusive, new side
 interface LineRange {
   startLine: number;
   endLine: number;
@@ -5,7 +6,7 @@ interface LineRange {
 
 export interface DiffFile {
   path: string;
-  chunks: string[];
+  chunks: string[]; // concatenated, they are the exact diff text of the file
   ranges: LineRange[];
 }
 
@@ -45,6 +46,7 @@ function secondName(names: string): string {
   return unquote(names.slice((names.length + 1) / 2)).slice('b/'.length);
 }
 
+// Line starts are (?<![^\n]), not ^ with m: a \r or U+2028 in untrusted content must not start a line.
 function parseSection(section: string): DiffFile {
   const renamedTo = /(?<![^\n])rename to ([^\n]*)/.exec(section)?.[1];
   const path = renamedTo

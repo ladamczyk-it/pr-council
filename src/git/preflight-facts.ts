@@ -74,8 +74,7 @@ const maximumListedBytes = 30_000;
 
 const changedLines = (change: FileChange): number => (change.added ?? 0) + (change.deleted ?? 0);
 
-// The longest head of the list within both limits.
-function listed(files: PreflightFacts['files']): PreflightFacts['files'] {
+function headWithinListLimits(files: PreflightFacts['files']): PreflightFacts['files'] {
   const head = files.slice(0, maximumListedFiles);
   let bytes = '[]'.length;
   const end = head.findIndex((file, index) => {
@@ -126,5 +125,5 @@ export function buildPreflightFacts(input: {
     total.deleted += file.deleted ?? 0;
     coverage[file.inDiff] += 1;
   }
-  return { files: listed(files), totals, coverage };
+  return { files: headWithinListLimits(files), totals, coverage };
 }

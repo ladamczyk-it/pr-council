@@ -197,6 +197,60 @@ describe('buildPreflightFacts', () => {
     expect(facts.coverage.full).toBe(40);
   });
 
+  it('counts the added and deleted lines of each file under its own category', () => {
+    const facts = buildPreflightFacts({
+      allChanges: [
+        { path: 'a.ts', added: 1, deleted: 2 },
+        { path: 'a.json', added: 3, deleted: 4 },
+        { path: 'a.spec.ts', added: 5, deleted: 6 },
+        { path: 'a.md', added: 7, deleted: 8 },
+        { path: 'a.snap', added: 9, deleted: 10 },
+      ],
+      reviewedChanges: [],
+      fits: new Map(),
+    });
+
+    expect(facts.totals).toStrictEqual({
+      src: { files: 1, added: 1, deleted: 2 },
+      config: { files: 1, added: 3, deleted: 4 },
+      test: { files: 1, added: 5, deleted: 6 },
+      docs: { files: 1, added: 7, deleted: 8 },
+      generated: { files: 1, added: 9, deleted: 10 },
+    });
+  });
+
+  it('stops files at an oversized entry instead of taking a later smaller one', () => {
+    const facts = buildPreflightFacts({
+      allChanges: [
+        { path: 'first', added: 3, deleted: 0 },
+        { path: 'x'.repeat(30_000), added: 2, deleted: 0 },
+        { path: 'last', added: 1, deleted: 0 },
+      ],
+      reviewedChanges: [],
+      fits: new Map(),
+    });
+
+    expect(facts.files.map((file) => file.path)).toStrictEqual(['first']);
+  });
+
+  it('keeps every entry of a list whose JSON is exactly 30,000 bytes', () => {
+    // 29 entries of 999 bytes and a last one of 998, with commas and brackets, make 30,000.
+    const stem = 'é'.repeat(465);
+    const threeDigit = Array.from(
+      { length: 29 },
+      (_, index) => `${stem}${String(index).padStart(3, '0')}`
+    );
+    const changes = [...threeDigit, `${stem}29`].map((path) => ({ path, added: 1, deleted: 1 }));
+    const facts = buildPreflightFacts({
+      allChanges: changes,
+      reviewedChanges: changes,
+      fits: new Map(changes.map((change) => [change.path, 'full'])),
+    });
+
+    expect(Buffer.byteLength(JSON.stringify(facts.files))).toBe(30_000);
+    expect(facts.files).toHaveLength(30);
+  });
+
   it('gives no files and every total at 0 for no files', () => {
     const none = { files: 0, added: 0, deleted: 0 };
 
