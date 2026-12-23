@@ -86,6 +86,11 @@ export const evaluation = (...answers: [code: string, status: string][]) => ({
   evaluations: answers.map(([code, status]) => ({ code, status, reason: `${code}: ${status}.` })),
 });
 
+export const verdict = (summary: string, ...rulings: [code: string, status: string][]) => ({
+  verdicts: rulings.map(([code, status]) => ({ code, status, rationale: `${code}: ${status}.` })),
+  summary,
+});
+
 interface RunnerCall {
   task: string;
   prompt: string;

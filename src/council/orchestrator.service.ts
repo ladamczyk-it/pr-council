@@ -4,7 +4,7 @@ import { RunnerService } from '#src/adapters/runner.service.js';
 import { CouncilConfig, SEVERITIES } from '#src/config/council-config.dto.js';
 import { canAnchor } from '#src/git/diff-lines.js';
 import { GitService } from '#src/git/git.service.js';
-import { GitHubService } from '#src/github/github.service.js';
+import { GitHubService, type ReviewEvent } from '#src/github/github.service.js';
 
 import { DocketService, type CompletedTurn, type LoadedCase } from './docket.service.js';
 import {
@@ -14,13 +14,14 @@ import {
   checkProposedSeverity,
 } from './check-answer.js';
 import { checkCitation } from './citation.js';
-import { replyText } from './comments.js';
-import { claimsPrompt, defensePrompt, evaluationPrompt } from './prompts.js';
-import { askedClaims, nextRole } from './transitions.js';
+import { finalReviewText, replyText } from './comments.js';
+import { claimsPrompt, defensePrompt, evaluationPrompt, verdictPrompt } from './prompts.js';
+import { askedClaims, decideVerdict, nextRole, type ReviewScope } from './transitions.js';
 
 import type { CaseEvent, Claim } from '#generated/prisma/client.js';
 import type { ClaimStatus, RoleType } from '#generated/prisma/enums.js';
 import type { AttorneyResponseDto } from '#src/adapters/dto/attorney-response.dto.js';
+import type { JudgeVerdictDto } from '#src/adapters/dto/judge-verdict.dto.js';
 import type { ProsecutorEvaluationDto } from '#src/adapters/dto/prosecutor-evaluation.dto.js';
 
 const claimLimit = 20;
@@ -45,20 +46,44 @@ interface Answer {
 
 // The payloads were checked before they were saved.
 const answersOf = ({ payload }: CaseEvent): Answer[] => {
-  const { responses, evaluations } = payload as unknown as Partial<
-    AttorneyResponseDto & ProsecutorEvaluationDto
+  const { responses, evaluations, verdicts } = payload as unknown as Partial<
+    AttorneyResponseDto & ProsecutorEvaluationDto & JudgeVerdictDto
   >;
 
   return [
     ...(responses ?? []).map((response) => ({ ...response, text: response.argument })),
     ...(evaluations ?? []).map((answer) => ({ ...answer, text: answer.reason })),
+    ...(verdicts ?? []).map((ruling) => ({ ...ruling, text: ruling.rationale })),
   ];
 };
 
 const withAnswers = (claims: Claim[], answers: { code: string; status: ClaimStatus }[]) => {
   const statuses = new Map(answers.map(({ code, status }) => [code, status]));
 
-  return claims.map(({ code, status }) => ({ status: statuses.get(code) ?? status }));
+  return claims.map(({ code, status, severity }) => ({
+    status: statuses.get(code) ?? status,
+    severity,
+  }));
+};
+
+const scopeOf = (facts: Diff['facts'], droppedSeverities: string[]): ReviewScope => ({
+  coverage: facts.coverage,
+  ignoredFiles: facts.files
+    .filter(({ inDiff }) => inDiff === 'ignored')
+    .slice(0, 50)
+    .map(({ path }) => path),
+  droppedSeverities,
+});
+
+// Turn 1 saves it, whichever role writes that turn.
+const savedScope = ({ id, events }: LoadedCase): ReviewScope => {
+  const { scope } = (events[0]?.payload ?? {}) as unknown as { scope?: ReviewScope };
+
+  if (!scope) {
+    throw new Error(`case ${id} has no review scope on turn 1`);
+  }
+
+  return scope;
 };
 
 const checkAsked = (claims: Claim[], role: RoleType, answers: { code: string }[]): void =>
@@ -105,6 +130,13 @@ export class OrchestratorService {
           return;
         }
 
+        const latest = loaded.events.at(-1);
+
+        if (latest?.role === 'JUDGE') {
+          await this.finalise(loaded, latest);
+          return;
+        }
+
         if (!clone) {
           path = await this.checkout(loaded);
           clone = { path, ...(await this.git.diff(path, loaded.baseSha, loaded.headSha)) };
@@ -141,18 +173,22 @@ export class OrchestratorService {
     return isSaved;
   }
 
-  /** `false` ends the run: the judge is next, or the case or the turn is no longer ours. */
+  /** `false` ends the run: the case or the turn is no longer ours. */
   private async takeTurn(loaded: LoadedCase, clone: Clone): Promise<boolean> {
     const role = loaded.currentTurn === 0 && clone.text === '' ? 'JUDGE' : loaded.nextRole;
 
     // The checkout can take minutes, so the lock is renewed again before the CLI starts.
-    if (!(await this.renew(loaded, role)) || role === 'JUDGE') {
+    if (!(await this.renew(loaded, role))) {
       return false;
     }
 
     const turn = loaded.currentTurn + 1;
     const next = (claims: { status: ClaimStatus }[]) =>
       nextRole(claims, turn, this.config.max_turns);
+
+    if (role === 'JUDGE') {
+      return this.judgeTurn(loaded, clone, turn);
+    }
 
     if (turn === 1) {
       return this.claimsTurn(loaded, clone, next);
@@ -178,6 +214,39 @@ export class OrchestratorService {
     const nextRoleAfter = next(withAnswers(loaded.claims, payload.evaluations));
 
     return this.save(loaded.id, { turn, role, nextRole: nextRoleAfter, payload });
+  }
+
+  private async judgeTurn(loaded: LoadedCase, clone: Clone, turn: number): Promise<boolean> {
+    const scope = turn === 1 ? scopeOf(clone.facts, []) : savedScope(loaded);
+    const prompt = verdictPrompt(loaded, loaded.claims, loaded.events, scope.coverage, clone.text);
+    const answer = await this.runner.run('verdict', prompt, clone.path);
+    checkAsked(loaded.claims, 'JUDGE', answer.verdicts);
+    const claims = withAnswers(loaded.claims, answer.verdicts);
+    const event = decideVerdict(claims, scope, this.config.block_on_severities);
+
+    return this.save(loaded.id, {
+      turn,
+      role: 'JUDGE',
+      nextRole: 'JUDGE',
+      payload: { ...answer, event, ...(turn === 1 && { scope }) },
+    });
+  }
+
+  private async finalise(loaded: LoadedCase, { payload }: CaseEvent): Promise<void> {
+    // Checked and decided in the judge's turn; nothing here is computed again.
+    const { event, summary } = payload as unknown as JudgeVerdictDto & { event: ReviewEvent };
+    const body = finalReviewText(loaded, {
+      event,
+      verdictSource: loaded.verdictSource as 'CONSENSUS' | 'JUDGE_RULING',
+      claims: loaded.claims,
+      scope: savedScope(loaded),
+      summary,
+    });
+    const reviewId = await this.github.submitReview(loaded, event, body);
+
+    if (!(await this.docket.closeCase(loaded.id, event, reviewId))) {
+      this.logger.log(`case ${loaded.id} was over before its review was saved`);
+    }
   }
 
   private async checkDefense(
@@ -297,14 +366,10 @@ export class OrchestratorService {
         objection: claim.objection,
       };
     });
-    const scope = {
-      coverage: facts.coverage,
-      ignoredFiles: facts.files
-        .filter(({ inDiff }) => inDiff === 'ignored')
-        .slice(0, 50)
-        .map(({ path }) => path),
-      droppedSeverities: sorted.slice(claimLimit).map(({ severity }) => severity),
-    };
+    const scope = scopeOf(
+      facts,
+      sorted.slice(claimLimit).map(({ severity }) => severity)
+    );
     const openClaims = newClaims.map(() => ({ status: 'OPEN' as const }));
 
     return this.save(loaded.id, {

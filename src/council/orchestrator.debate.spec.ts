@@ -13,6 +13,7 @@ import {
   fakeCouncil,
   mutatedThreads,
   token,
+  verdict,
   whenPosting,
 } from '../../test/helpers/fakeCouncil.js';
 
@@ -151,7 +152,8 @@ describe('a CONCEDED claim', () => {
       twoClaims(),
       defense(['C1', 'CONCEDED'], ['C2', 'DEFENDED']),
       evaluation(['C2', 'UPHELD']),
-      defense(['C2', 'CONCEDED'])
+      defense(['C2', 'CONCEDED']),
+      verdict('Done.')
     );
 
     await council.orchestrator.run(id);
@@ -161,7 +163,7 @@ describe('a CONCEDED claim', () => {
     expect(council.calls[3].prompt).not.toContain('"code":"C1"');
     expect(council.github.threads.map(({ comments }) => comments.length)).toStrictEqual([2, 4]);
     await expect(council.docket.load(id)).resolves.toMatchObject({
-      status: 'AWAITING_JUDGE',
+      status: 'RESOLVED_APPROVED',
       claims: [
         { status: 'CONCEDED', isThreadResolved: false },
         { status: 'CONCEDED', isThreadResolved: false },
@@ -179,15 +181,20 @@ describe('a deadlock', () => {
   ])('with max_turns %i reaches the judge after %i turns', async (maxTurns, turns, tasks) => {
     council.config.max_turns = maxTurns;
     const id = await council.createCase();
-    council.answers.push(claimsAnswer(claim('Only')), ...exchange(), ...exchange());
+    const debated = [...exchange(), ...exchange()].slice(0, turns - 1);
+    council.answers.push(
+      claimsAnswer(claim('Only')),
+      ...debated,
+      verdict('Ruled.', ['C1', 'SUSTAINED'])
+    );
 
     await council.orchestrator.run(id);
 
-    expect(council.calls.map(({ task }) => task)).toStrictEqual(tasks);
+    expect(council.calls.map(({ task }) => task)).toStrictEqual([...tasks, 'verdict']);
     await expect(council.docket.load(id)).resolves.toMatchObject({
-      currentTurn: turns,
+      currentTurn: turns + 1,
       nextRole: 'JUDGE',
-      status: 'AWAITING_JUDGE',
+      status: 'RESOLVED_APPROVED',
     });
   });
 });
@@ -252,6 +259,7 @@ describe('a second run after a failure', () => {
   const rest = () => [
     defense(['C1', 'DEFENDED'], ['C2', 'CONCEDED']),
     evaluation(['C1', 'DISMISSED']),
+    verdict('Done.'),
   ];
   const cliDown = new Error('the CLI is down');
 
@@ -299,7 +307,7 @@ describe('a second run after a failure', () => {
 describe('the clone', () => {
   it('is removed after success', async () => {
     const id = await council.createCase();
-    council.answers.push(claimsAnswer());
+    council.answers.push(claimsAnswer(), verdict('Done.'));
 
     await council.orchestrator.run(id);
 
@@ -341,7 +349,8 @@ describe('the lock', () => {
     };
     council.answers.push(
       answering('claims', twoClaims()),
-      answering('defense', defense(['C1', 'CONCEDED'], ['C2', 'CONCEDED']))
+      answering('defense', defense(['C1', 'CONCEDED'], ['C2', 'CONCEDED'])),
+      answering('verdict', verdict('Done.'))
     );
     beforeEachPost((path) => note(path.replace('/repos/acme/shop/pulls/7/', '')));
 
@@ -354,6 +363,8 @@ describe('the lock', () => {
       ['defense', true],
       [expect.stringMatching(/replies$/), true],
       [expect.stringMatching(/replies$/), true],
+      ['verdict', true],
+      ['reviews', true],
     ]);
   });
 });
@@ -364,13 +375,14 @@ describe('the token', () => {
     council.answers.push(
       claimsAnswer(claim('Only')),
       defense(['C1', 'DEFENDED']),
-      evaluation(['C1', 'DISMISSED'])
+      evaluation(['C1', 'DISMISSED']),
+      verdict('Done.')
     );
 
     await council.orchestrator.run(id);
 
     expect(council.git.checkout).toHaveBeenCalledWith(expect.objectContaining({ token }));
-    expect(council.calls).toHaveLength(3);
+    expect(council.calls).toHaveLength(4);
     expect(council.calls.filter(({ prompt }) => prompt.includes(token))).toStrictEqual([]);
   });
 });
@@ -411,13 +423,14 @@ describe('a turn that another worker saved first', () => {
 });
 
 describe('an empty diff', () => {
-  it('leaves the case to the judge without a CLI call', async () => {
+  it('goes to the judge without a claims call', async () => {
     const id = await council.createCase();
     council.git.diff.mockResolvedValueOnce({ text: '', facts, files: new Map() });
+    council.answers.push(verdict('Done.'));
 
     await council.orchestrator.run(id);
 
-    expect(council.calls).toStrictEqual([]);
-    await expect(council.docket.load(id)).resolves.toMatchObject({ status: 'AWAITING_JUDGE' });
+    expect(council.calls.map(({ task }) => task)).toStrictEqual(['verdict']);
+    await expect(council.docket.load(id)).resolves.toMatchObject({ status: 'RESOLVED_APPROVED' });
   });
 });
