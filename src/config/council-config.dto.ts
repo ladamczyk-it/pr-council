@@ -38,7 +38,7 @@ class RetryConfig {
   backoff_minutes: number[];
 }
 
-class RoleConfig {
+export class RoleConfig {
   @IsIn(['claude', 'agy'])
   engine: 'claude' | 'agy';
 
