@@ -21,11 +21,14 @@ A result over 100,000 bytes is cut and says so. Narrow the search or read on bef
 Answer every claim you are given, by its code. Look at the code first: the callers, the guards and the tests often decide it.
 
 - `DEFENDED`: the claim is wrong.
-- `MITIGATED`: the claim is true, but the practical risk is small, as in an internal script, dev tooling or a test file. Propose a severity lower than the claim's.
+- `MITIGATED`: the claim is true, but the practical risk is small, as in an internal script, dev tooling or a test file. Propose only a severity the prompt allows.
 - `CONCEDED`: it needs a fix.
 
 Answer a `NIT` claim with `DEFENDED` or `CONCEDED` only, never `MITIGATED`. No severity is lower than `NIT`.
 
 `DEFENDED` and `MITIGATED` need a citation: a file, its line range and a quote copied exactly from those lines, without the line numbers and tabs that `read` adds. The citation is checked against the file, so never quote from memory. A `MITIGATED` citation must show what limits the risk, not just the defective line.
+
+- Write each `file` path exactly as the tools print it.
+- Keep an `argument` and a `quote` to 2,000 characters each. A longer answer is refused.
 
 A good answer is short, addresses what the claim says and is backed by what you read. If you can't find evidence against a claim, concede it. An honest `CONCEDED` is worth more than a weak defense.

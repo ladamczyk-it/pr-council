@@ -97,4 +97,20 @@ describe('starter skills', () => {
       'Keep a `title` to 200 characters, an `objection` to 2,000 and, on later turns, a `reason` to 1,000. A longer answer is refused.'
     );
   });
+
+  it("the attorney's skill allows only a severity from the prompt", () => {
+    expect(readSkill('attorney')).toContain('Propose only a severity the prompt allows.');
+  });
+
+  it("the attorney's skill wants paths as the tools print them", () => {
+    expect(readSkill('attorney')).toContain(
+      'Write each `file` path exactly as the tools print it.'
+    );
+  });
+
+  it("the attorney's skill states the length limits", () => {
+    expect(readSkill('attorney')).toContain(
+      'Keep an `argument` and a `quote` to 2,000 characters each. A longer answer is refused.'
+    );
+  });
 });
