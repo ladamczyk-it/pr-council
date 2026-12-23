@@ -19,3 +19,11 @@ _Avoid_: Runner, provider
 **Repository tools**:
 The only means a role has to look at the code under review: search, list and read, limited to that code.
 _Avoid_: File access, CLI tools
+
+**Preflight facts**:
+What is known about every changed file before the debate starts: its category, its size, and whether the roles were shown its changes.
+_Avoid_: Metadata, stats
+
+**Anchor**:
+The place in a pull request a comment is attached to: a range of lines, or a whole file.
+_Avoid_: Position, location
