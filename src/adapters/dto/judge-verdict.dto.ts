@@ -1,5 +1,13 @@
 import { Type } from 'class-transformer';
-import { IsArray, IsIn, IsNotEmpty, IsObject, IsString, ValidateNested } from 'class-validator';
+import {
+  IsArray,
+  IsIn,
+  IsNotEmpty,
+  IsObject,
+  IsString,
+  MaxLength,
+  ValidateNested,
+} from 'class-validator';
 
 class JudgeVerdict {
   @IsString()
@@ -11,6 +19,7 @@ class JudgeVerdict {
 
   @IsString()
   @IsNotEmpty()
+  @MaxLength(1000)
   rationale: string;
 }
 
@@ -20,13 +29,18 @@ export class JudgeVerdictDto {
   @ValidateNested({ each: true })
   @Type(() => JudgeVerdict)
   verdicts: JudgeVerdict[];
+
+  @IsString()
+  @IsNotEmpty()
+  summary: string;
 }
 
 export const judgeVerdictSchema = {
   type: 'object',
   additionalProperties: false,
-  required: ['verdicts'],
+  required: ['verdicts', 'summary'],
   properties: {
+    summary: { type: 'string', minLength: 1 },
     verdicts: {
       type: 'array',
       items: {
@@ -36,7 +50,7 @@ export const judgeVerdictSchema = {
         properties: {
           code: { type: 'string', minLength: 1 },
           status: { type: 'string', enum: ['SUSTAINED', 'OVERRULED'] },
-          rationale: { type: 'string', minLength: 1 },
+          rationale: { type: 'string', minLength: 1, maxLength: 1000 },
         },
       },
     },

@@ -38,6 +38,7 @@ const completeVerdict = {
       rationale: 'The defense cites no line that resets the counter.',
     },
   ],
+  summary: 'The limit is never reset.',
 };
 
 describe('role outputs', () => {
@@ -135,8 +136,46 @@ describe('role outputs', () => {
   it('a verdict with status UPHELD is refused', async () => {
     const verdict = { ...completeVerdict.verdicts[0], status: 'UPHELD' };
 
-    await expect(parseAndValidate(JudgeVerdictDto, { verdicts: [verdict] })).rejects.toThrow(
-      'verdicts.0.status'
-    );
+    await expect(
+      parseAndValidate(JudgeVerdictDto, { ...completeVerdict, verdicts: [verdict] })
+    ).rejects.toThrow('verdicts.0.status');
+  });
+
+  it.each([{}, { summary: '' }])(
+    'a verdict with %j for a summary is refused naming summary',
+    async (summary) => {
+      await expect(
+        parseAndValidate(JudgeVerdictDto, { verdicts: completeVerdict.verdicts, ...summary })
+      ).rejects.toThrow('summary');
+    }
+  );
+
+  it('a summary with no verdicts is accepted', async () => {
+    const result = await parseAndValidate(JudgeVerdictDto, { verdicts: [], summary: 'x' });
+
+    expect(result).toBeInstanceOf(JudgeVerdictDto);
+  });
+
+  it('the verdict schema requires verdicts and summary', () => {
+    expect(judgeVerdictSchema.required).toStrictEqual(['verdicts', 'summary']);
+  });
+
+  it('a rationale of 1,000 characters is accepted', async () => {
+    const verdict = { ...completeVerdict.verdicts[0], rationale: 'a'.repeat(1000) };
+
+    const result = await parseAndValidate(JudgeVerdictDto, {
+      ...completeVerdict,
+      verdicts: [verdict],
+    });
+
+    expect(result).toBeInstanceOf(JudgeVerdictDto);
+  });
+
+  it('a rationale of 1,001 characters is refused', async () => {
+    const verdict = { ...completeVerdict.verdicts[0], rationale: 'a'.repeat(1001) };
+
+    await expect(
+      parseAndValidate(JudgeVerdictDto, { ...completeVerdict, verdicts: [verdict] })
+    ).rejects.toThrow('verdicts.0.rationale');
   });
 });

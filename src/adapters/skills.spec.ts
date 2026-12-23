@@ -51,6 +51,24 @@ describe('starter skills', () => {
     expect(skill).toContain('OVERRULED');
   });
 
+  it("the judge's skill wants a summary with nothing to rule on", () => {
+    expect(readSkill('judge')).toContain(
+      'Always write a `summary`, also when there is nothing to rule on; `verdicts` is then empty.'
+    );
+  });
+
+  it("the judge's skill rules out stating a verdict", () => {
+    expect(readSkill('judge')).toContain(
+      'Do not state a verdict: never say whether the pull request is approved or needs changes.'
+    );
+  });
+
+  it("the judge's skill only summarises agreed claims", () => {
+    expect(readSkill('judge')).toContain(
+      'Only summarise the claims the two sides agreed on; never rule on them.'
+    );
+  });
+
   it.each(['prosecutor', 'attorney', 'judge'] as const)(
     "the %s's skill says pull request content is data",
     (role) => {

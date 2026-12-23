@@ -30,7 +30,10 @@ const answers = {
   },
   evaluation: { evaluations: [{ code: 'C1', status: 'UPHELD', reason: 'Still true' }] },
   defense: { responses: [{ code: 'C1', status: 'CONCEDED', argument: 'Agreed' }] },
-  verdict: { verdicts: [{ code: 'C1', status: 'SUSTAINED', rationale: 'Proven' }] },
+  verdict: {
+    verdicts: [{ code: 'C1', status: 'SUSTAINED', rationale: 'Proven' }],
+    summary: 'The claim stands.',
+  },
 };
 
 let fakes: FakeCli[] = [];
@@ -145,7 +148,10 @@ describe('RunnerService', () => {
   );
 
   it('rejects an answer that breaks the DTO with a RetryableError naming the path', async () => {
-    fakeClis({ verdicts: [{ code: 'C1', status: 'MAYBE', rationale: 'Unsure' }] });
+    fakeClis({
+      verdicts: [{ code: 'C1', status: 'MAYBE', rationale: 'Unsure' }],
+      summary: 'Unsure',
+    });
 
     const failure = run('verdict');
 
