@@ -17,6 +17,7 @@ enum CaseStatus {
   AWAITING_JUDGE
   RESOLVED_APPROVED
   RESOLVED_CHANGES_REQUESTED
+  RESOLVED_COMMENTED
   SUPERSEDED
   FAILED_PERMANENT
 }
@@ -30,6 +31,7 @@ enum RoleType {
 enum ClaimStatus {
   OPEN
   DEFENDED
+  MITIGATED
   CONCEDED
   DISMISSED
   UPHELD
@@ -80,6 +82,7 @@ model Claim {
   status              ClaimStatus @default(OPEN)
   defenseText         String?
   defenseCitation     String?
+  proposedSeverity    String?
   judgeRationale      String?
   githubRootCommentId BigInt?
   githubThreadId      String? // GraphQL node id

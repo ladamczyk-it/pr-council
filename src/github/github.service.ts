@@ -78,7 +78,7 @@ type ThreadClaim = Pick<
 
 type ReplyClaim = Pick<Claim, 'code' | 'githubRootCommentId' | 'githubThreadId'>;
 
-type ReviewEvent = 'APPROVE' | 'REQUEST_CHANGES' | 'COMMENT';
+export type ReviewEvent = 'APPROVE' | 'REQUEST_CHANGES' | 'COMMENT';
 
 // Only a file comment needs it: a line comment shows its lines by itself.
 const lineNote = (anchor: Anchor, { startLine, endLine }: ThreadClaim): string[] => {
