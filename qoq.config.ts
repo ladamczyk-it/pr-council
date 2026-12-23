@@ -5,7 +5,7 @@ export default {
     sources: ['.'],
   },
   knip: {
-    entry: ['src/main.ts', 'test/**/*.ts'],
+    entry: ['src/main.ts', 'src/adapters/repo-mcp.ts', 'test/**/*.ts'],
     project: ['src/**/*.ts', 'test/**/*.ts'],
     ignoreBinaries: ['run'],
     ignoreDependencies: ['@prisma/client'],
