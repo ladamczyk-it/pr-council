@@ -55,12 +55,23 @@ const commentsQuery = `query ($threadId: ID!, $cursor: String) {
   }
 }`;
 
+const reviewsQuery = `query ($owner: String!, $name: String!, $number: Int!, $cursor: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      viewerDidAuthor
+      reviews(first: 100, after: $cursor) { ${commentFields} }
+    }
+  }
+}`;
+
 type ThreadClaim = Pick<
   Claim,
   'code' | 'severity' | 'title' | 'objection' | 'startLine' | 'endLine'
 >;
 
 type ReplyClaim = Pick<Claim, 'code' | 'githubRootCommentId' | 'githubThreadId'>;
+
+type ReviewEvent = 'APPROVE' | 'REQUEST_CHANGES' | 'COMMENT';
 
 // Only a file comment needs it: a line comment shows its lines by itself.
 const lineNote = (anchor: Anchor, { startLine, endLine }: ThreadClaim): string[] => {
@@ -75,6 +86,9 @@ const lineNote = (anchor: Anchor, { startLine, endLine }: ThreadClaim): string[]
 
 const markerFor = ({ id, createdAt }: CouncilCase, code: string, turn: number): string =>
   `<!-- pr-council:case=${id}-${createdAt.getTime()}:claim=${code}:turn=${turn} -->`;
+
+const finalMarkerFor = ({ id, createdAt }: CouncilCase): string =>
+  `<!-- pr-council:case=${id}-${createdAt.getTime()}:final -->`;
 
 const isMarked =
   (marker: string) =>
@@ -191,6 +205,48 @@ export class GitHubService {
     }
   }
 
+  async submitReview(councilCase: CouncilCase, event: ReviewEvent, body: string): Promise<bigint> {
+    const { repo, prNumber, headSha } = councilCase;
+    const [owner, name] = repo.split('/');
+    const marker = finalMarkerFor(councilCase);
+
+    const existing = await this.findReview(councilCase, marker);
+
+    if (existing.id !== undefined) {
+      return existing.id;
+    }
+
+    let id: number | undefined;
+
+    try {
+      const { data } = await this.octokit.rest.pulls.createReview({
+        owner,
+        repo: name,
+        pull_number: prNumber,
+        commit_id: headSha,
+        // GitHub refuses the other two from the pull request's author.
+        event: existing.isOwnPullRequest ? 'COMMENT' : event,
+        body: buildBody(body, marker),
+      });
+      ({ id } = data);
+    } catch (error) {
+      throw toCouncilError('post review', error);
+    }
+
+    if (!id) {
+      throw new RetryableError('post review returned no review id');
+    }
+
+    // The listing gives the exact id: a JSON number rounds a large one.
+    const posted = await this.findReview(councilCase, marker);
+
+    if (posted.id === undefined) {
+      throw new RetryableError('the new review is not listed yet');
+    }
+
+    return posted.id;
+  }
+
   async getToken(): Promise<string> {
     let auth: unknown;
 
@@ -302,6 +358,37 @@ export class GitHubService {
     }
 
     return undefined;
+  }
+
+  private async findReview({ repo, prNumber }: CouncilCase, marker: string) {
+    const [owner, name] = repo.split('/');
+    let cursor: string | undefined;
+    let isOwnPullRequest: boolean;
+
+    do {
+      const data = await this.query<{
+        repository?: {
+          pullRequest?: { viewerDidAuthor: boolean; reviews?: Page<ThreadComment> };
+        };
+      }>('list reviews', reviewsQuery, { owner, name, number: prNumber, cursor });
+      const pullRequest = data?.repository?.pullRequest;
+      const page = pullRequest?.reviews;
+
+      if (!page) {
+        throw new RetryableError('list reviews returned no reviews');
+      }
+
+      const found = page.nodes.find(isMarked(marker));
+      isOwnPullRequest = pullRequest.viewerDidAuthor;
+
+      if (found) {
+        return { id: BigInt(found.fullDatabaseId), isOwnPullRequest };
+      }
+
+      cursor = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : undefined;
+    } while (cursor);
+
+    return { isOwnPullRequest };
   }
 
   // shortcut: reads every comment of the pull request before each write, with no page limit, since a

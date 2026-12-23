@@ -34,7 +34,7 @@ const page = <Node>(nodes: Node[], cursor?: string) => {
 export const fakeGitHub = () => {
   const realFetch = globalThis.fetch;
   const threads: FakeThread[] = [];
-  const reviews: unknown[] = [];
+  const reviews: FakeComment[] = [];
   const requests: RecordedRequest[] = [];
   /** Given to the next posts, in order, in place of the usual answer. */
   const postAnswers: { response: Response; isStored: boolean; meanwhile?: () => void }[] = [];
@@ -48,10 +48,12 @@ export const fakeGitHub = () => {
     tokenAnswers,
     threads,
     reviews,
+    /** Whether the token's user opened the pull request. */
+    isOwnPullRequest: false,
     requests,
     postAnswers,
     nextCommentId: 1000n,
-    posts: () => requests.filter(({ path }) => path !== '/graphql' && !path.endsWith('/reviews')),
+    posts: () => requests.filter(({ path }) => path !== '/graphql'),
     /** `meanwhile` is what happens on GitHub while the post is being refused. */
     refuse: (status: number, meanwhile?: () => void) =>
       postAnswers.push({
@@ -72,7 +74,16 @@ export const fakeGitHub = () => {
 
   const commentPage = (comments: FakeComment[], cursor?: string) => page(comments, cursor);
 
-  const graphql = ({ threadId, cursor }: { threadId?: string; cursor?: string }) => {
+  const graphql = (query: string, { threadId, cursor }: { threadId?: string; cursor?: string }) => {
+    if (query.includes('reviews(')) {
+      const pullRequest = {
+        viewerDidAuthor: github.isOwnPullRequest,
+        reviews: page(reviews, cursor),
+      };
+
+      return { repository: { pullRequest } };
+    }
+
     if (threadId) {
       const thread = threads.find(({ id }) => id === threadId);
 
@@ -127,7 +138,7 @@ export const fakeGitHub = () => {
     const mutation = /^mutation\b[^{]*\{\s*(\w+)/.exec(query)?.[1];
     const data = mutation
       ? { [mutation]: { thread: { id: (variables as { threadId: string }).threadId } } }
-      : graphql(variables);
+      : graphql(query, variables);
 
     return graphqlAnswers.shift() ?? json(JSON.stringify({ data }));
   };
@@ -162,8 +173,8 @@ export const fakeGitHub = () => {
       return postReply(rootId, body?.body as string);
     }
 
-    if (method === 'GET' && path.endsWith('/reviews')) {
-      return json(JSON.stringify(reviews));
+    if (method === 'POST' && /\/pulls\/\d+\/reviews$/.test(path)) {
+      return post((id) => reviews.push(ownComment(id, body?.body as string)));
     }
 
     throw new Error(`fakeGitHub has no answer for ${method} ${path}`);
