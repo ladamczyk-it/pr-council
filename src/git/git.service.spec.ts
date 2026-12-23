@@ -4,7 +4,6 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
-  rmSync,
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -17,12 +16,17 @@ import { RetryableError } from '#src/common/retryable-error.js';
 import type { CouncilConfig } from '#src/config/council-config.dto.js';
 import { CouncilConfigModule } from '#src/config/council-config.module.js';
 
-import { git, gitRemote } from '../../test/helpers/gitRemote.js';
+import {
+  cloneFolders,
+  clonesRoot,
+  git,
+  gitRemote,
+  removeCloneFolders,
+} from '../../test/helpers/gitRemote.js';
 import { GitModule } from './git.module.js';
 import { GitService } from './git.service.js';
 
 const originalEnv = process.env;
-const clonesRoot = '/tmp/pr-council';
 const caseId = 900000001;
 const token = 'ghs_specToken123';
 // Shared with a running `npm run dev`, so only these ids' folders are touched.
@@ -33,18 +37,7 @@ let service: GitService;
 let baseSha: string;
 let headSha: string;
 
-const foldersOf = (id: number): string[] =>
-  existsSync(clonesRoot)
-    ? readdirSync(clonesRoot).filter((name) => name.startsWith(`case-${id}-`))
-    : [];
-
-const removeOwnFolders = (): void => {
-  if (existsSync(clonesRoot)) {
-    readdirSync(clonesRoot)
-      .filter((name) => ownFolder.test(name))
-      .forEach((name) => rmSync(join(clonesRoot, name), { recursive: true, force: true }));
-  }
-};
+const foldersOf = (id: number): string[] => cloneFolders(new RegExp(`^case-${id}-`));
 
 const checkout = (overrides: Partial<Parameters<GitService['checkout']>[0]> = {}) =>
   service.checkout({
@@ -59,7 +52,7 @@ const checkout = (overrides: Partial<Parameters<GitService['checkout']>[0]> = {}
 
 describe('GitService', () => {
   beforeEach(() => {
-    removeOwnFolders();
+    removeCloneFolders(ownFolder);
     remote = gitRemote();
     baseSha = remote.commit({ 'a.txt': 'base\n' });
     remote.push(baseSha, 'refs/heads/main');
@@ -72,7 +65,7 @@ describe('GitService', () => {
   afterEach(() => {
     process.env = originalEnv;
     remote.remove();
-    removeOwnFolders();
+    removeCloneFolders(ownFolder);
   });
 
   describe('checkout', () => {

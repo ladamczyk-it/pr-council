@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -17,6 +18,16 @@ interface GitCall {
 }
 
 const originalPath = process.env.PATH ?? '';
+
+export const clonesRoot = '/tmp/pr-council';
+
+export const cloneFolders = (names: RegExp): string[] =>
+  existsSync(clonesRoot) ? readdirSync(clonesRoot).filter((name) => names.test(name)) : [];
+
+export const removeCloneFolders = (names: RegExp): void =>
+  cloneFolders(names).forEach((name) =>
+    rmSync(join(clonesRoot, name), { recursive: true, force: true })
+  );
 
 /** Runs the real git, with nothing inherited: a git hook's GIT_DIR would point it at this repository. */
 export const git = (directory: string, ...args: string[]): string =>

@@ -1,30 +1,21 @@
-import { existsSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { jest } from '@jest/globals';
 import { RetryableError } from '#src/common/retryable-error.js';
 import type { CouncilConfig } from '#src/config/council-config.dto.js';
 
-import { git, gitRemote } from '../../test/helpers/gitRemote.js';
+import { cloneFolders, git, gitRemote, removeCloneFolders } from '../../test/helpers/gitRemote.js';
 import { GitService } from './git.service.js';
 
 const originalEnv = process.env;
-const clonesRoot = '/tmp/pr-council';
 const caseId = 900000002;
 
 let remote: ReturnType<typeof gitRemote>;
 let service: GitService;
 
-const foldersOfCase = (): string[] =>
-  existsSync(clonesRoot)
-    ? readdirSync(clonesRoot).filter((name) => name.startsWith(`case-${caseId}-`))
-    : [];
-
 // /tmp/pr-council is shared with a running `npm run dev`, so only this case's folders are removed.
-const removeOwnFolders = (): void =>
-  foldersOfCase().forEach((name) =>
-    rmSync(join(clonesRoot, name), { recursive: true, force: true })
-  );
+const ownFolder = new RegExp(`^case-${caseId}-`);
 
 const publish = (baseSha: string, headSha: string) => {
   remote.push(baseSha, 'refs/heads/main');
@@ -43,7 +34,7 @@ const checkout = (shas: { baseSha: string; headSha: string }) =>
 
 describe('GitService checkout merge base', () => {
   beforeEach(() => {
-    removeOwnFolders();
+    removeCloneFolders(ownFolder);
     remote = gitRemote();
     process.env = { ...originalEnv, PATH: remote.path };
     service = new GitService({} as CouncilConfig);
@@ -52,7 +43,7 @@ describe('GitService checkout merge base', () => {
   afterEach(() => {
     process.env = originalEnv;
     remote.remove();
-    removeOwnFolders();
+    removeCloneFolders(ownFolder);
   });
 
   it('finds the commit the PR started from when the base has moved on by 60 commits', async () => {
@@ -113,7 +104,7 @@ describe('GitService checkout merge base', () => {
       header,
       header,
     ]);
-    expect(foldersOfCase()).toStrictEqual([]);
+    expect(cloneFolders(ownFolder)).toStrictEqual([]);
   });
 
   it('fails for good, without deepening, when complete histories share no commit', async () => {
@@ -174,7 +165,7 @@ describe('GitService checkout merge base', () => {
     expect(error).toBeInstanceOf(RetryableError);
     expect((error as Error).message).toBe('git fetch failed: the time limit ran out');
     expect(fetches()).toHaveLength(1);
-    expect(foldersOfCase()).toStrictEqual([]);
+    expect(cloneFolders(ownFolder)).toStrictEqual([]);
     timeout.mockRestore();
   }, 15_000);
 });

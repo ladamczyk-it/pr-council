@@ -1,29 +1,19 @@
-import { existsSync, readdirSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
-
 import { jest } from '@jest/globals';
 
 import { RetryableError } from '#src/common/retryable-error.js';
 import type { CouncilConfig } from '#src/config/council-config.dto.js';
 
-import { gitRemote } from '../../test/helpers/gitRemote.js';
+import { gitRemote, removeCloneFolders } from '../../test/helpers/gitRemote.js';
 import { GitService } from './git.service.js';
 
 const originalEnv = process.env;
-const clonesRoot = '/tmp/pr-council';
 const caseId = 900000003;
 const ignoreGlobs = ['*-lock.json', '**/dist/**'];
 
 let remote: ReturnType<typeof gitRemote>;
 
 // /tmp/pr-council is shared with a running `npm run dev`, so only this case's folders are removed.
-const removeOwnFolders = (): void => {
-  if (existsSync(clonesRoot)) {
-    readdirSync(clonesRoot)
-      .filter((name) => name.startsWith(`case-${caseId}-`))
-      .forEach((name) => rmSync(join(clonesRoot, name), { recursive: true, force: true }));
-  }
-};
+const ownFolder = new RegExp(`^case-${caseId}-`);
 
 const serviceWith = (diff: Partial<CouncilConfig['diff']> = {}): GitService =>
   new GitService({
@@ -57,7 +47,7 @@ const diffOf = async (
 };
 
 beforeEach(() => {
-  removeOwnFolders();
+  removeCloneFolders(ownFolder);
   remote = gitRemote();
   process.env = { ...originalEnv, PATH: remote.path };
 });
@@ -65,7 +55,7 @@ beforeEach(() => {
 afterEach(() => {
   process.env = originalEnv;
   remote.remove();
-  removeOwnFolders();
+  removeCloneFolders(ownFolder);
 });
 
 describe('GitService diff', () => {

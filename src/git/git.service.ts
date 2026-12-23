@@ -158,7 +158,7 @@ const isMergeBaseProven = async (
 export class GitService {
   private readonly logger = new Logger(GitService.name);
 
-  constructor(protected readonly config: CouncilConfig) {}
+  constructor(private readonly config: CouncilConfig) {}
 
   async checkout(target: CheckoutTarget): Promise<string> {
     assertValidTarget(target);
