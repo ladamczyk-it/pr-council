@@ -27,7 +27,7 @@ export const git = (directory: string, ...args: string[]): string =>
     stdio: 'pipe',
   }).trim();
 
-// Runs in the shim; it logs each call, and fails or hangs a command that has a file for it.
+// Runs in the shim; it logs each call, and fails, floods or hangs a command that has a file for it.
 const shim = (realGit: string, root: string): string => `#!/bin/sh
 {
   for argument in "$@"; do printf 'arg %s\\n' "$argument"; done
@@ -39,6 +39,10 @@ for argument in "$@"; do
     cat '${root}/fail-'"$argument" >&2
     exit 128
   fi
+  # Just over the 100 MiB that the service takes from git.
+  if [ -f '${root}/flood-'"$argument" ]; then
+    exec head -c 105000000 /dev/zero
+  fi
   # exec, so that killing the shim leaves nothing running.
   if [ -f '${root}/hang-'"$argument" ]; then
     exec sleep 30
@@ -46,6 +50,9 @@ for argument in "$@"; do
 done
 exec '${realGit}' -c 'url.file://${root}/remotes/.insteadOf=https://github.com/' "$@"
 `;
+
+/** A string or bytes is a file, `null` deletes, `submodule` is a pointer to that commit. */
+type Entry = string | Buffer | { linkTo: string } | { submodule: string } | null;
 
 const parseCall = (block: string): GitCall => {
   const lines = block.split('\n');
@@ -88,17 +95,30 @@ export const gitRemote = () => {
     root,
     path: [bin, originalPath].join(delimiter),
     /** Commits on top of `parent` and returns the SHA. Nothing is pushed. */
-    commit(files: Record<string, string | { linkTo: string }>, parent?: string): string {
+    commit(files: Record<string, Entry>, parent?: string): string {
       if (parent) {
         git(work, 'checkout', '--quiet', '--detach', parent);
       }
 
       for (const [name, content] of Object.entries(files)) {
-        mkdirSync(dirname(join(work, name)), { recursive: true });
-        if (typeof content === 'string') {
-          writeFileSync(join(work, name), content);
+        if (content === null) {
+          git(work, 'rm', '--quiet', name);
+          continue;
+        }
+
+        if (typeof content === 'object' && 'submodule' in content) {
+          git(work, 'update-index', '--add', '--cacheinfo', `160000,${content.submodule},${name}`);
+          continue;
+        }
+
+        const path = join(work, name);
+        mkdirSync(dirname(path), { recursive: true });
+        // A symlink can't be made over a file, and writing to one follows it.
+        rmSync(path, { force: true });
+        if (typeof content === 'string' || Buffer.isBuffer(content)) {
+          writeFileSync(path, content);
         } else {
-          symlinkSync(content.linkTo, join(work, name));
+          symlinkSync(content.linkTo, path);
         }
 
         git(work, 'add', name);
@@ -140,6 +160,18 @@ export const gitRemote = () => {
     /** Every later fetch prints `stderr` and exits 128. */
     failFetch(stderr: string): void {
       writeFileSync(join(root, 'fail-fetch'), stderr);
+    },
+    /** Every later `git diff` prints `stderr` and exits 128. */
+    failDiff(stderr: string): void {
+      writeFileSync(join(root, 'fail-diff'), stderr);
+    },
+    /** Every later `git diff` prints more than 100 MiB. */
+    floodDiff(): void {
+      writeFileSync(join(root, 'flood-diff'), '');
+    },
+    /** Every later `git diff` hangs. */
+    hangDiff(): void {
+      writeFileSync(join(root, 'hang-diff'), '');
     },
     /** Every later `git merge-base` exits 128. */
     failMergeBase(): void {

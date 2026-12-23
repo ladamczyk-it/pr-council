@@ -8,6 +8,10 @@ import { Injectable, Logger } from '@nestjs/common';
 import { RetryableError } from '#src/common/retryable-error.js';
 import { CouncilConfig } from '#src/config/council-config.dto.js';
 
+import { type DiffFiles, parseDiff, splitDiff } from './diff-lines.js';
+import { fitDiff } from './fit-diff.js';
+import { buildPreflightFacts, parseNumstat, type PreflightFacts } from './preflight-facts.js';
+
 interface CheckoutTarget {
   caseId: number;
   repo: string; // "owner/name"
@@ -41,14 +45,18 @@ class GitFailure extends RetryableError {
 // Not retryable: the same commits would give the same answer.
 class NoMergeBaseError extends Error {}
 
+const assertValidShas = (baseSha: string, headSha: string): void => {
+  if (!shaPattern.test(baseSha) || !shaPattern.test(headSha)) {
+    throw new Error('baseSha and headSha must be 40 lowercase hex characters');
+  }
+};
+
 const assertValidTarget = ({ repo, baseSha, headSha }: CheckoutTarget): void => {
   if (!repoPattern.test(repo) || repo.split('/').some((part) => part === '.' || part === '..')) {
     throw new Error(`invalid repository name: ${JSON.stringify(repo)}`);
   }
 
-  if (!shaPattern.test(baseSha) || !shaPattern.test(headSha)) {
-    throw new Error('baseSha and headSha must be 40 lowercase hex characters');
-  }
+  assertValidShas(baseSha, headSha);
 };
 
 // Only the key's URL gets the header, so no other host sees the token.
@@ -91,7 +99,13 @@ const git = (
           ? stderr.replaceAll(token, '***').replaceAll(encodeToken(token), '***')
           : stderr;
         const reason = signal.aborted ? 'the time limit ran out' : scrubbed.slice(-800);
-        reject(new GitFailure(`git ${args[0]} failed: ${reason}`, error.code));
+        const message = `git ${args[0]} failed: ${reason}`;
+        // Output over maxBuffer is not retryable: the same commits would print it again.
+        reject(
+          error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'
+            ? new Error(message)
+            : new GitFailure(message, error.code)
+        );
       }
     );
   });
@@ -215,6 +229,56 @@ export class GitService {
         cause: error,
       });
     }
+  }
+
+  async diff(
+    directory: string,
+    baseSha: string,
+    headSha: string
+  ): Promise<{ text: string; facts: PreflightFacts; files: DiffFiles }> {
+    assertValidShas(baseSha, headSha);
+    // One limit for all the git steps together.
+    const signal = AbortSignal.timeout(60_000);
+    const {
+      ignore_globs: ignoreGlobs,
+      max_diff_bytes: byteLimit,
+      context_lines: contextLines,
+    } = this.config.diff;
+    // A glob without a folder means that file name in any folder.
+    const exclusions = ignoreGlobs.map(
+      (glob) => `:(exclude,glob)${glob.includes('/') ? '' : '**/'}${glob}`
+    );
+    const run = (args: string[], pathspecs: string[] = exclusions) =>
+      git(
+        directory,
+        [
+          'diff',
+          '--no-ext-diff',
+          '--no-textconv',
+          '--ignore-submodules=none',
+          '--find-renames',
+          ...args,
+          `${baseSha}...${headSha}`,
+          '--',
+          ...pathspecs,
+        ],
+        signal
+      );
+    const allChanges = parseNumstat(await run(['--numstat', '-z'], []));
+    const reviewedChanges = parseNumstat(await run(['--numstat', '-z']));
+    const binary = new Set(
+      reviewedChanges.filter(({ added }) => added === null).map(({ path }) => path)
+    );
+    // Before the split and the fit: one NUL byte becomes three.
+    const prompt = (await run([`-U${contextLines}`])).replaceAll('\0', '\uFFFD');
+    const readable = splitDiff(prompt).filter(({ path }) => !binary.has(path));
+    const { text, fits } = fitDiff(readable, byteLimit);
+    const facts = buildPreflightFacts({ allChanges, reviewedChanges, fits });
+
+    // Always 3, so the lines a comment can point at do not change with the setting.
+    const files = parseDiff(await run(['-U3']));
+
+    return { text, facts, files };
   }
 
   async remove(directory: string): Promise<void> {
