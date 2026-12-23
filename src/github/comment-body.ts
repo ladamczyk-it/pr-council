@@ -8,7 +8,8 @@ const sanitize = (text: string): string =>
     .replace(/https?:\/\/\S*|@/g, (found) =>
       found === '@' ? `@${ZWSP}` : found.replaceAll('@', '%40')
     )
-    // Entities that decode to "#", "@", or whitespace hiding a suggestion fence.
+    // Numeric entities, and the named ones for "@", tab and newline (the last two can hide a
+    // suggestion fence).
     .replace(/&(?=#|commat;|Tab;|NewLine;)/g, `&${ZWSP}`)
     // HTML tags and comments, such as a forged marker; <https://...> autolinks stay.
     .replace(/<(?!https?:\/\/)(?=[a-z/!?])/gi, `<${ZWSP}`)
