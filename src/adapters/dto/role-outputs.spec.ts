@@ -178,4 +178,57 @@ describe('role outputs', () => {
       parseAndValidate(JudgeVerdictDto, { ...completeVerdict, verdicts: [verdict] })
     ).rejects.toThrow('verdicts.0.rationale');
   });
+
+  it.each([
+    ['title', 200],
+    ['objection', 2000],
+  ] as const)(
+    'a claim %s is accepted at %i characters and refused over it',
+    async (field, limit) => {
+      const atLimit = { ...completeClaims.claims[0], [field]: 'a'.repeat(limit) };
+      const overLimit = { ...completeClaims.claims[0], [field]: 'a'.repeat(limit + 1) };
+
+      await expect(
+        parseAndValidate(ProsecutorClaimsDto, { claims: [atLimit] })
+      ).resolves.toBeInstanceOf(ProsecutorClaimsDto);
+      await expect(parseAndValidate(ProsecutorClaimsDto, { claims: [overLimit] })).rejects.toThrow(
+        `claims.0.${field}`
+      );
+    }
+  );
+
+  it('an evaluation reason is accepted at 1,000 characters and refused over it', async () => {
+    const atLimit = { ...completeEvaluation.evaluations[0], reason: 'a'.repeat(1000) };
+    const overLimit = { ...completeEvaluation.evaluations[0], reason: 'a'.repeat(1001) };
+
+    await expect(
+      parseAndValidate(ProsecutorEvaluationDto, { evaluations: [atLimit] })
+    ).resolves.toBeInstanceOf(ProsecutorEvaluationDto);
+    await expect(
+      parseAndValidate(ProsecutorEvaluationDto, { evaluations: [overLimit] })
+    ).rejects.toThrow('evaluations.0.reason');
+  });
+
+  it.each(['startLine', 'endLine'])(
+    'a claim %s is accepted at 2,147,483,647 and refused over it',
+    async (field) => {
+      const atLimit = { ...completeClaims.claims[0], [field]: 2_147_483_647 };
+      const overLimit = { ...completeClaims.claims[0], [field]: 2_147_483_648 };
+
+      await expect(
+        parseAndValidate(ProsecutorClaimsDto, { claims: [atLimit] })
+      ).resolves.toBeInstanceOf(ProsecutorClaimsDto);
+      await expect(parseAndValidate(ProsecutorClaimsDto, { claims: [overLimit] })).rejects.toThrow(
+        `claims.0.${field}`
+      );
+    }
+  );
+
+  it('21 claims are accepted', async () => {
+    const claims = Array.from({ length: 21 }, () => completeClaims.claims[0]);
+
+    const result = await parseAndValidate(ProsecutorClaimsDto, { claims });
+
+    expect(result.claims).toHaveLength(21);
+  });
 });

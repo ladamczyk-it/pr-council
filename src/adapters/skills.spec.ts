@@ -77,4 +77,24 @@ describe('starter skills', () => {
       );
     }
   );
+
+  it("the prosecutor's skill allows at most 20 claims", () => {
+    expect(readSkill('prosecutor')).toContain('Raise at most 20 claims, the most severe ones.');
+  });
+
+  it("the prosecutor's skill wants paths exactly as in the diff", () => {
+    expect(readSkill('prosecutor')).toContain(
+      'Write each `file` path exactly as it appears in the diff.'
+    );
+  });
+
+  it("the prosecutor's skill rules out endLine without startLine", () => {
+    expect(readSkill('prosecutor')).toContain('Never give an `endLine` without a `startLine`.');
+  });
+
+  it("the prosecutor's skill states the length limits", () => {
+    expect(readSkill('prosecutor')).toContain(
+      'Keep a `title` to 200 characters, an `objection` to 2,000 and, on later turns, a `reason` to 1,000. A longer answer is refused.'
+    );
+  });
 });
