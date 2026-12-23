@@ -1,26 +1,26 @@
 import type { DiffFile } from './diff-lines.js';
-import { categories, categorize } from './preflight-facts.js';
+import { categories, categorize, type Fit } from './preflight-facts.js';
 
 export function fitDiff(
   files: DiffFile[],
   byteLimit: number
-): { text: string; fits: Map<string, 'full' | 'partial' | 'too_large'> } {
+): { text: string; fits: Map<string, Fit> } {
   const rank = (file: DiffFile) => categories.indexOf(categorize(file.path));
   const size = (file: DiffFile) => Buffer.byteLength(file.chunks.join(''));
   const ordered = files.toSorted(
     (left, right) => rank(left) - rank(right) || size(left) - size(right)
   );
   let text = '';
-  let left = byteLimit;
-  const fits = new Map<string, 'full' | 'partial' | 'too_large'>();
+  let bytesLeft = byteLimit;
+  const fits = new Map<string, Fit>();
   for (const file of ordered) {
     let kept = 0;
     for (const chunk of file.chunks) {
       const length = Buffer.byteLength(chunk);
-      if (length > left) {
+      if (length > bytesLeft) {
         break;
       }
-      left -= length;
+      bytesLeft -= length;
       text += chunk;
       kept += 1;
     }

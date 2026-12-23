@@ -2,7 +2,9 @@ export const categories = ['src', 'config', 'test', 'docs', 'generated'] as cons
 
 type Category = (typeof categories)[number];
 
-type InDiff = 'full' | 'partial' | 'ignored' | 'too_large' | 'binary';
+export type Fit = 'full' | 'partial' | 'too_large';
+
+type InDiff = Fit | 'ignored' | 'binary';
 
 interface FileChange {
   path: string;
@@ -86,7 +88,7 @@ function listed(files: PreflightFacts['files']): PreflightFacts['files'] {
 export function buildPreflightFacts(input: {
   allChanges: FileChange[];
   reviewedChanges: FileChange[];
-  fits: ReadonlyMap<string, 'full' | 'partial' | 'too_large'>;
+  fits: ReadonlyMap<string, Fit>;
 }): PreflightFacts {
   const reviewedPaths = new Set(input.reviewedChanges.map((change) => change.path));
   const inDiffOf = (change: FileChange): InDiff => {
