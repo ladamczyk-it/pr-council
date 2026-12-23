@@ -60,6 +60,8 @@ type ThreadClaim = Pick<
   'code' | 'severity' | 'title' | 'objection' | 'startLine' | 'endLine'
 >;
 
+type ReplyClaim = Pick<Claim, 'code' | 'githubRootCommentId' | 'githubThreadId'>;
+
 // Only a file comment needs it: a line comment shows its lines by itself.
 const lineNote = (anchor: Anchor, { startLine, endLine }: ThreadClaim): string[] => {
   if (anchor.type === 'line' || startLine === null) {
@@ -70,6 +72,19 @@ const lineNote = (anchor: Anchor, { startLine, endLine }: ThreadClaim): string[]
 
   return [startLine === lastLine ? `Line ${startLine}` : `Lines ${startLine}-${lastLine}`];
 };
+
+const markerFor = ({ id, createdAt }: CouncilCase, code: string, turn: number): string =>
+  `<!-- pr-council:case=${id}-${createdAt.getTime()}:claim=${code}:turn=${turn} -->`;
+
+const isMarked =
+  (marker: string) =>
+  ({ viewerDidAuthor, body }: ThreadComment): boolean =>
+    viewerDidAuthor && body.trimEnd().split('\n').at(-1) === marker;
+
+const isComment =
+  (commentId: bigint | null) =>
+  ({ fullDatabaseId }: ThreadComment): boolean =>
+    BigInt(fullDatabaseId) === commentId;
 
 interface OpenedThread {
   rootCommentId: bigint;
@@ -87,7 +102,7 @@ export class GitHubService {
     claim: ThreadClaim,
     anchor: Anchor
   ): Promise<OpenedThread> {
-    const marker = `<!-- pr-council:case=${councilCase.id}-${councilCase.createdAt.getTime()}:claim=${claim.code}:turn=1 -->`;
+    const marker = markerFor(councilCase, claim.code, 1);
     const title = `**${claim.code} (${claim.severity}): ${claim.title.replace(/\s+/g, ' ')}**`;
     const post = (at: Anchor) =>
       this.postComment(
@@ -122,6 +137,73 @@ export class GitHubService {
     }
 
     return posted;
+  }
+
+  async reply(
+    councilCase: CouncilCase,
+    claim: ReplyClaim,
+    turn: number,
+    body: string
+  ): Promise<void> {
+    if (claim.githubRootCommentId === null || claim.githubThreadId === null) {
+      throw new Error(`claim ${claim.code} has no review thread`);
+    }
+
+    const [owner, name] = councilCase.repo.split('/');
+    const marker = markerFor(councilCase, claim.code, turn);
+
+    const thread = await this.threadWithRoot(councilCase, claim);
+
+    if (!thread) {
+      this.warnDeleted(claim.code);
+      return;
+    }
+
+    if (thread.comments.some(isMarked(marker))) {
+      return;
+    }
+
+    let id: number | undefined;
+
+    try {
+      const { data } = await this.octokit.rest.pulls.createReplyForReviewComment({
+        owner,
+        repo: name,
+        pull_number: councilCase.prNumber,
+        comment_id: Number(claim.githubRootCommentId),
+        body: buildBody(body, marker),
+      });
+      ({ id } = data);
+    } catch (error) {
+      const failure = toCouncilError('post reply', error);
+      const isMissing = failure instanceof GitHubError && failure.reason === 'missing';
+
+      if (!isMissing || (await this.threadWithRoot(councilCase, claim))) {
+        throw failure;
+      }
+
+      this.warnDeleted(claim.code);
+      return;
+    }
+
+    if (!id) {
+      throw new RetryableError('post reply returned no comment id');
+    }
+  }
+
+  // Someone may delete the council's comment during the debate; the review goes on without it.
+  private warnDeleted(code: string): void {
+    this.logger.warn(`the review comment of ${code} was deleted; reply not posted`);
+  }
+
+  private async threadWithRoot(
+    councilCase: CouncilCase,
+    { githubThreadId, githubRootCommentId }: ReplyClaim
+  ) {
+    const threads = await this.listThreads(councilCase);
+    const thread = threads.find(({ id }) => id === githubThreadId);
+
+    return thread?.comments.some(isComment(githubRootCommentId)) ? thread : undefined;
   }
 
   private async postComment(
@@ -159,10 +241,7 @@ export class GitHubService {
     marker: string
   ): Promise<OpenedThread | undefined> {
     for (const { id, comments } of await this.listThreads(councilCase)) {
-      const found = comments.find(
-        ({ viewerDidAuthor, body }) =>
-          viewerDidAuthor && body.trimEnd().split('\n').at(-1) === marker
-      );
+      const found = comments.find(isMarked(marker));
 
       if (found) {
         return { rootCommentId: BigInt(found.fullDatabaseId), threadId: id };

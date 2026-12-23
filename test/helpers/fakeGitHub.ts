@@ -37,7 +37,7 @@ export const fakeGitHub = () => {
   const reviews: unknown[] = [];
   const requests: RecordedRequest[] = [];
   /** Given to the next posts, in order, in place of the usual answer. */
-  const postAnswers: { response: Response; isStored: boolean }[] = [];
+  const postAnswers: { response: Response; isStored: boolean; meanwhile?: () => void }[] = [];
   const github = {
     threads,
     reviews,
@@ -45,8 +45,13 @@ export const fakeGitHub = () => {
     postAnswers,
     nextCommentId: 1000n,
     posts: () => requests.filter(({ path }) => path !== '/graphql' && !path.endsWith('/reviews')),
-    refuse: (status: number) =>
-      postAnswers.push({ response: json('{"message":"Refused"}', status), isStored: false }),
+    /** `meanwhile` is what happens on GitHub while the post is being refused. */
+    refuse: (status: number, meanwhile?: () => void) =>
+      postAnswers.push({
+        response: json('{"message":"Refused"}', status),
+        isStored: false,
+        meanwhile,
+      }),
     /** A success answer with this text; `isStored` says whether the comment was created. */
     answerPost: (text: string, isStored: boolean) =>
       postAnswers.push({ response: json(text, 201), isStored }),
@@ -73,21 +78,39 @@ export const fakeGitHub = () => {
     return { repository: { pullRequest: { reviewThreads } } };
   };
 
-  const postComment = (body: string): Response => {
+  // `store` puts the new comment where the request says; it is not run for a refused post.
+  const post = (store: (id: bigint) => void): Response => {
     const override = postAnswers.shift();
+    override?.meanwhile?.();
 
     if (override && !override.isStored) {
       return override.response;
     }
 
     const id = github.nextCommentId++;
-    threads.push({
-      id: `thread-${id}`,
-      comments: [{ fullDatabaseId: String(id), body, viewerDidAuthor: true }],
-    });
+    store(id);
 
     // Written by hand: JSON.stringify takes no bigint, and a number would round it.
     return override?.response ?? json(`{"id":${id}}`, 201);
+  };
+
+  const ownComment = (id: bigint, body: string): FakeComment => ({
+    fullDatabaseId: String(id),
+    body,
+    viewerDidAuthor: true,
+  });
+
+  const postComment = (body: string): Response =>
+    post((id) => threads.push({ id: `thread-${id}`, comments: [ownComment(id, body)] }));
+
+  const postReply = (rootId: string, body: string): Response => {
+    const thread = threads.find(({ comments }) =>
+      comments.some(({ fullDatabaseId }) => fullDatabaseId === rootId)
+    );
+
+    return thread
+      ? post((id) => thread.comments.push(ownComment(id, body)))
+      : json('{"message":"Not Found"}', 404);
   };
 
   const answer = ({ method, path, body }: RecordedRequest): Response => {
@@ -97,6 +120,12 @@ export const fakeGitHub = () => {
 
     if (method === 'POST' && /\/pulls\/\d+\/comments$/.test(path)) {
       return postComment(body?.body as string);
+    }
+
+    const rootId = /\/pulls\/\d+\/comments\/(\d+)\/replies$/.exec(path)?.[1];
+
+    if (method === 'POST' && rootId) {
+      return postReply(rootId, body?.body as string);
     }
 
     if (method === 'GET' && path.endsWith('/reviews')) {
