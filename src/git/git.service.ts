@@ -8,6 +8,7 @@ import { Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 
 import { superviseProcessGroup } from '#src/common/process-group.js';
 import { RetryableError } from '#src/common/retryable-error.js';
+import { UnreviewableError } from '#src/common/unreviewable-error.js';
 import { CouncilConfig } from '#src/config/council-config.dto.js';
 
 import { type DiffFiles, parseDiff, splitDiff } from './diff-lines.js';
@@ -201,7 +202,7 @@ const isMergeBaseProven = async (
 
   if (shallow === undefined) {
     if (!mergeBase) {
-      throw new PermanentError(`${baseSha} and ${headSha} share no history`);
+      throw new UnreviewableError(`${baseSha} and ${headSha} share no history`);
     }
 
     return true;
@@ -236,7 +237,7 @@ const assertTreeFits = async (
   }, 0);
 
   if (entries.length > maximumTreeEntries || bytes > maximumTreeBytes) {
-    throw new PermanentError(`the tree of ${headSha} is too big to check out`);
+    throw new UnreviewableError(`the tree of ${headSha} is too big to check out`);
   }
 };
 
@@ -312,7 +313,7 @@ export class GitService implements OnModuleDestroy {
       while (!(await isMergeBaseProven(directory, baseSha, headSha, signal))) {
         const commits = deepenings.shift();
         if (!commits) {
-          throw new PermanentError(`no proven merge base of ${baseSha} and ${headSha}`);
+          throw new UnreviewableError(`no proven merge base of ${baseSha} and ${headSha}`);
         }
 
         await fetch(`--deepen=${commits}`, baseSha, headSha);
@@ -326,7 +327,11 @@ export class GitService implements OnModuleDestroy {
         await this.remove(directory);
       }
 
-      if (error instanceof RetryableError || error instanceof PermanentError) {
+      if (
+        error instanceof RetryableError ||
+        error instanceof PermanentError ||
+        error instanceof UnreviewableError
+      ) {
         throw error;
       }
 

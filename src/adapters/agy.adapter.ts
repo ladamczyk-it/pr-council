@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 
 import { RetryableError } from '#src/common/retryable-error.js';
+import { UnreviewableError } from '#src/common/unreviewable-error.js';
 import { CouncilConfig } from '#src/config/council-config.dto.js';
 
 import { repoMcpConfig } from './repo-mcp-config.js';
@@ -27,7 +28,7 @@ export class AgyAdapter implements RunnerAdapter {
     const promptArgument = `-p=${prompt.replaceAll('\0', '')}`;
 
     if (Buffer.byteLength(promptArgument) > argumentByteLimit) {
-      throw new Error(
+      throw new UnreviewableError(
         'This pull request is too large to review. Split it into smaller pull requests.'
       );
     }

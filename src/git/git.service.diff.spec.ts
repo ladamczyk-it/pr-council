@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { jest } from '@jest/globals';
 
 import { RetryableError } from '#src/common/retryable-error.js';
+import { UnreviewableError } from '#src/common/unreviewable-error.js';
 import type { CouncilConfig } from '#src/config/council-config.dto.js';
 
 import { gitRemote, removeCloneFolders } from '../../test/helpers/gitRemote.js';
@@ -295,6 +296,7 @@ describe('GitService diff failures and limits', () => {
 
     expect(error).toBeInstanceOf(Error);
     expect(error).not.toBeInstanceOf(RetryableError);
+    expect(error).not.toBeInstanceOf(UnreviewableError);
     expect((error as Error).message).toMatch(/^git diff failed:/);
   });
 

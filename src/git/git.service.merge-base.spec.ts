@@ -4,6 +4,7 @@ import { setTimeout } from 'node:timers/promises';
 
 import { jest } from '@jest/globals';
 import { RetryableError } from '#src/common/retryable-error.js';
+import { UnreviewableError } from '#src/common/unreviewable-error.js';
 import type { CouncilConfig } from '#src/config/council-config.dto.js';
 
 import { cloneFolders, git, gitRemote, removeCloneFolders } from '../../test/helpers/gitRemote.js';
@@ -111,7 +112,7 @@ describe('GitService checkout merge base', () => {
 
     const error = await checkout(shas).catch((reason: unknown) => reason);
 
-    expect(error).toBeInstanceOf(Error);
+    expect(error).toBeInstanceOf(UnreviewableError);
     expect(error).not.toBeInstanceOf(RetryableError);
     expect(deepenFetches().map(({ args }) => args.slice(args.indexOf('fetch') + 1))).toStrictEqual(
       ['--deepen=200', '--deepen=1000', '--deepen=5000'].map((deepen) => [
@@ -137,7 +138,7 @@ describe('GitService checkout merge base', () => {
 
     const error = await checkout(shas).catch((reason: unknown) => reason);
 
-    expect(error).toBeInstanceOf(Error);
+    expect(error).toBeInstanceOf(UnreviewableError);
     expect(error).not.toBeInstanceOf(RetryableError);
     expect(fetches().length).toBeGreaterThan(0);
     expect(deepenFetches()).toStrictEqual([]);

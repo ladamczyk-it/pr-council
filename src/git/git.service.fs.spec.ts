@@ -4,6 +4,7 @@ import { jest } from '@jest/globals';
 import { Logger } from '@nestjs/common';
 
 import { RetryableError } from '#src/common/retryable-error.js';
+import { UnreviewableError } from '#src/common/unreviewable-error.js';
 import type { CouncilConfig } from '#src/config/council-config.dto.js';
 
 // Nothing here reaches the disk: /tmp/pr-council is shared with a running dev server.
@@ -56,6 +57,7 @@ describe('GitService file system', () => {
 
     expect(error).toBeInstanceOf(Error);
     expect(error).not.toBeInstanceOf(RetryableError);
+    expect(error).not.toBeInstanceOf(UnreviewableError);
     expect(fs.chmod).not.toHaveBeenCalled();
     expect(fs.readdir).not.toHaveBeenCalled();
     expect(fs.mkdtemp).not.toHaveBeenCalled();
