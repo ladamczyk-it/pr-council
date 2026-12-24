@@ -1,5 +1,5 @@
 import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
-import { Logger } from '@nestjs/common';
+import { Logger, OnModuleDestroy } from '@nestjs/common';
 
 import { Prisma } from '#generated/prisma/client.js';
 import { RetryableError } from '#src/common/retryable-error.js';
@@ -10,8 +10,9 @@ import { OrchestratorService } from '#src/council/orchestrator.service.js';
 import type { Job } from 'bullmq';
 
 @Processor('pr-council', { concurrency: 1 })
-export class CouncilProcessor extends WorkerHost {
+export class CouncilProcessor extends WorkerHost implements OnModuleDestroy {
   private readonly logger = new Logger(CouncilProcessor.name);
+  private isStopping = false;
 
   constructor(
     private readonly docket: DocketService,
@@ -19,6 +20,13 @@ export class CouncilProcessor extends WorkerHost {
     private readonly config: CouncilConfig
   ) {
     super();
+  }
+
+  // Nest's own shutdown waits for the running job, which can be a whole case. It runs after this
+  // one, and `close` returns the first call's promise.
+  async onModuleDestroy(): Promise<void> {
+    this.isStopping = true;
+    await this.worker.close(true);
   }
 
   async process({ data: { caseId } }: Job<{ caseId: number }>): Promise<void> {
@@ -37,6 +45,12 @@ export class CouncilProcessor extends WorkerHost {
     try {
       await this.orchestrator.run(caseId);
     } catch (thrown) {
+      // Stopping can itself fail the run, for example by closing the database. The case stays
+      // locked, and is taken again once it is stale.
+      if (this.isStopping) {
+        return;
+      }
+
       const error = thrown instanceof Error ? thrown : new Error(String(thrown));
       await this.saveFailure(caseId, taken.retryCount, error);
     }
