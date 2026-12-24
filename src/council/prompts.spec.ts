@@ -194,7 +194,8 @@ describe('verdictPrompt', () => {
 
   it('names the codes and the coverage numbers outside', () => {
     expect(outside).toContain('Rule on these claims: C5\n');
-    expect(outside).toContain('Only summarise these claims: C3\n');
+    expect(outside).toContain('Do not rule on these agreed claims: C3\n');
+    expect(outside).not.toContain('Only summarise');
     expect(outside).toContain('full 7, partial 1, too large 3, binary 4, ignored 2');
     expect(outside).not.toContain('C7');
   });

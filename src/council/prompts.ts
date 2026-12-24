@@ -143,7 +143,7 @@ export function verdictPrompt(
   return assemble(
     [
       `Rule on these claims: ${listCodes(deadlocked)}`,
-      `Only summarise these claims: ${listCodes(agreed)}`,
+      `Do not rule on these agreed claims: ${listCodes(agreed)}`,
       `Changed files by how much of them is in the diff: full ${full}, partial ${partial}, too large ${tooLarge}, binary ${binary}, ignored ${ignored}`,
     ],
     pullRequest,

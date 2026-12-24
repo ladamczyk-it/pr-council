@@ -51,6 +51,15 @@ describe('starter skills', () => {
     expect(skill).toContain('OVERRULED');
   });
 
+  it("the judge's skill explains both rulings for a claim with a proposedSeverity", () => {
+    const skill = readSkill('judge');
+
+    expect(skill).toContain(
+      'On a claim with a `proposedSeverity` the question is the severity: `OVERRULED` accepts the lower one and `SUSTAINED` keeps the original.'
+    );
+    expect(skill).not.toContain('MITIGATED');
+  });
+
   it("the judge's skill wants a summary with nothing to rule on", () => {
     expect(readSkill('judge')).toContain(
       'Always write a `summary`, also when there is nothing to rule on; `verdicts` is then empty.'
@@ -63,9 +72,9 @@ describe('starter skills', () => {
     );
   });
 
-  it("the judge's skill only summarises agreed claims", () => {
+  it("the judge's skill summarises its rulings and the agreed claims", () => {
     expect(readSkill('judge')).toContain(
-      'Only summarise the claims the two sides agreed on; never rule on them.'
+      'The summary covers your rulings and the claims the two sides agreed on. Never rule on an agreed claim.'
     );
   });
 
