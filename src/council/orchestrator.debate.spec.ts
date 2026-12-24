@@ -12,7 +12,6 @@ import {
   facts,
   fakeCouncil,
   mutatedThreads,
-  token,
   verdict,
   whenPosting,
 } from '../../test/helpers/fakeCouncil.js';
@@ -381,7 +380,8 @@ describe('the token', () => {
 
     await council.orchestrator.run(id);
 
-    expect(council.git.checkout).toHaveBeenCalledWith(expect.objectContaining({ token }));
+    const [[{ token }]] = council.git.checkout.mock.calls;
+    expect(token).toMatch(/^ghs_\d+$/);
     expect(council.calls).toHaveLength(4);
     expect(council.calls.filter(({ prompt }) => prompt.includes(token))).toStrictEqual([]);
   });

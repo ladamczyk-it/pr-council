@@ -7,7 +7,7 @@ import { createOctokit } from './create-octokit.js';
 import { GitHubError } from './github-error.js';
 import { GitHubService } from './github.service.js';
 
-import { councilCase, fakeGitHub } from '../../test/helpers/fakeGitHub.js';
+import { appEnv, councilCase, fakeGitHub } from '../../test/helpers/fakeGitHub.js';
 
 const claim = { code: 'C1', githubRootCommentId: 500n, githubThreadId: 'thread-500' };
 const marker = '<!-- pr-council:case=12-1766480000000:claim=C1:turn=2 -->';
@@ -19,7 +19,7 @@ let service: GitHubService;
 beforeEach(() => {
   github = fakeGitHub();
   github.threads.push({ id: 'thread-500', comments: [{ ...rootComment }] });
-  service = new GitHubService(createOctokit({ GITHUB_TOKEN: 'test-token' }));
+  service = new GitHubService(createOctokit(appEnv));
 });
 
 afterEach(() => {

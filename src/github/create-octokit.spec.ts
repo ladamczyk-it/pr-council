@@ -1,6 +1,7 @@
 import { jest } from '@jest/globals';
-import { generateKeyPairSync } from 'node:crypto';
 import { createOctokit } from './create-octokit.js';
+
+import { appEnv } from '../../test/helpers/fakeGitHub.js';
 
 const realFetch = globalThis.fetch;
 const fetchStub = jest.fn<typeof fetch>();
@@ -36,31 +37,6 @@ const sentRequests = () =>
     authorization: (init as { headers: Record<string, string> }).headers.authorization,
   }));
 
-describe('createOctokit with a personal token', () => {
-  it.each([
-    ['alone', {}],
-    ['with one App variable set', { GITHUB_APP_ID: '123' }],
-  ])('sends the token %s', async (_name, appEnv) => {
-    await sendRequest({ GITHUB_TOKEN: 'ghp_personal', ...appEnv });
-
-    expect(sentRequests().map((request) => request.authorization)).toStrictEqual([
-      'token ghp_personal',
-    ]);
-  });
-});
-
-const { privateKey } = generateKeyPairSync('rsa', {
-  modulusLength: 2048,
-  publicKeyEncoding: { type: 'spki', format: 'pem' },
-  privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
-});
-
-const appEnv = {
-  GITHUB_APP_ID: '123',
-  GITHUB_APP_PRIVATE_KEY: privateKey,
-  GITHUB_APP_INSTALLATION_ID: '456',
-};
-
 describe('createOctokit with a GitHub App', () => {
   it('asks for an installation token and then uses it', async () => {
     await sendRequest(appEnv);
@@ -77,7 +53,9 @@ describe('createOctokit with a GitHub App', () => {
 
 describe('createOctokit with an escaped key', () => {
   it('accepts newlines written as \\n', async () => {
-    await sendRequest({ ...appEnv, GITHUB_APP_PRIVATE_KEY: privateKey.replaceAll('\n', '\\n') });
+    const escapedKey = appEnv.GITHUB_APP_PRIVATE_KEY.replaceAll('\n', '\\n');
+
+    await sendRequest({ ...appEnv, GITHUB_APP_PRIVATE_KEY: escapedKey });
 
     expect(sentRequests()[1].authorization).toBe('token ghs_installation');
   });
@@ -92,15 +70,6 @@ const thrownMessage = (env: NodeJS.ProcessEnv): string => {
 
   return 'nothing thrown';
 };
-
-describe('createOctokit with an unusable value', () => {
-  it('refuses a token with a trailing newline without quoting it', () => {
-    const message = thrownMessage({ GITHUB_TOKEN: 'ghp_personal\n' });
-
-    expect(message).toContain('GITHUB_TOKEN');
-    expect(message).not.toContain('ghp_personal');
-  });
-});
 
 describe('createOctokit with an unusable App value', () => {
   it.each([
@@ -126,7 +95,6 @@ describe('createOctokit with a missing value', () => {
 
 describe('createOctokit with no login', () => {
   const emptyEnv = {
-    GITHUB_TOKEN: '',
     GITHUB_APP_ID: '',
     GITHUB_APP_PRIVATE_KEY: '',
     GITHUB_APP_INSTALLATION_ID: '',
@@ -135,7 +103,8 @@ describe('createOctokit with no login', () => {
   it.each([
     ['nothing set', {}],
     ['every variable empty', emptyEnv],
-  ])('names both ways to log in with %s', (_name, env) => {
+    ['only a personal token', { GITHUB_TOKEN: 'ghp_personal' }],
+  ])('names every App variable with %s', (_name, env) => {
     const message = thrownMessage(env);
 
     for (const name of Object.keys(emptyEnv)) {

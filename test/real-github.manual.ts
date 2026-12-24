@@ -1,10 +1,9 @@
 // Checks what only GitHub can show, by posting to a throwaway pull request. Run it by hand: it
 // writes comments and a review and deletes one comment, so `npm test` leaves it out:
 //   REAL_GITHUB_REPO=owner/pr-council-test REAL_GITHUB_PR=1 NODE_OPTIONS=--experimental-vm-modules node --env-file=.env node_modules/jest/bin/jest.js --testRegex 'real-github.manual.ts$'
-// The login comes from .env: GITHUB_TOKEN, or GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY and
-// GITHUB_APP_INSTALLATION_ID. Give the token Pull requests and Contents read and write: without
-// Contents write GitHub refuses to resolve a thread. Run it again with the App credentials (and no
-// GITHUB_TOKEN) before anyone uses an App.
+// The login comes from .env: GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY and GITHUB_APP_INSTALLATION_ID.
+// Give the App Pull requests and Contents read and write: with a personal token, GitHub refused to
+// resolve a thread without Contents write. Not yet run with an App.
 import { jest } from '@jest/globals';
 
 import { buildBody } from '#src/github/comment-body.js';

@@ -11,14 +11,12 @@ import { createOctokit } from '#src/github/create-octokit.js';
 import { GitHubService } from '#src/github/github.service.js';
 import { PrismaService } from '#src/prisma/prisma.service.js';
 
-import { fakeGitHub } from './fakeGitHub.js';
+import { appEnv, fakeGitHub, isTokenPath } from './fakeGitHub.js';
 
 import type { Prisma } from '#generated/prisma/client.js';
 import type { RunnerService } from '#src/adapters/runner.service.js';
 import type { CouncilConfig } from '#src/config/council-config.dto.js';
 import type { GitService } from '#src/git/git.service.js';
-
-export const token = 'ghp_secret_of_the_council';
 
 /** Line `n` of `src/a.ts` in the clone reads `const line<n> = <n>;`. */
 export const sourceLines = Array.from({ length: 20 }, (_, i) => `const line${i + 1} = ${i + 1};`);
@@ -132,7 +130,7 @@ export const beforeEachPost = (change: (path: string, body: string) => unknown) 
   globalThis.fetch = async (input, init) => {
     const { pathname } = new URL(input as string);
 
-    if (pathname !== '/graphql') {
+    if (pathname !== '/graphql' && !isTokenPath(pathname)) {
       await change(pathname, String(init?.body));
     }
 
@@ -193,7 +191,7 @@ export const fakeCouncil = async (): Promise<FakeCouncil> => {
     docket,
     runner as unknown as RunnerService,
     git as unknown as GitService,
-    new GitHubService(createOctokit({ GITHUB_TOKEN: token })),
+    new GitHubService(createOctokit(appEnv)),
     config
   );
 

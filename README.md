@@ -13,11 +13,9 @@ cp .env.example .env   # then switch to the commented host values
 npm run dev
 ```
 
-To start, the service needs `GITHUB_TOKEN`, or all of `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` and `GITHUB_APP_INSTALLATION_ID`, with Pull requests and Contents both read and write. Contents write is there because GitHub refuses to resolve a review thread without it.
+The council logs in as a GitHub App, so it comments as `<app name>[bot]`; personal tokens are not supported. To start, the service needs `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` and `GITHUB_APP_INSTALLATION_ID`, for an App installed on the reviewed repositories with Pull requests and Contents both read and write. Contents write is there because GitHub refuses to resolve a review thread without it.
 
-`npm test` runs the tests, which need Docker for Redis, and `npm run qoq:check` the quality gates.
-
-Don't run `npm run dev` and the container at the same time. They share one Redis but not the database, so each would take the other's jobs.
+`npm test` runs the tests, and `npm run qoq:check` the quality gates.
 
 ## Docker
 

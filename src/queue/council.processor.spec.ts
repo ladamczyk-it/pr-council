@@ -10,7 +10,6 @@ import { minutesAgo, secondsFromNow } from '../../test/helpers/time.js';
 
 import { CouncilProcessor } from './council.processor.js';
 
-import type { Job } from 'bullmq';
 import type { CouncilConfig } from '#src/config/council-config.dto.js';
 import type { OrchestratorService } from '#src/council/orchestrator.service.js';
 
@@ -38,7 +37,7 @@ afterEach(async () => {
   jest.restoreAllMocks();
 });
 
-const processCase = (caseId: number) => processor.process({ data: { caseId } } as Job);
+const processCase = (caseId: number) => processor.process(caseId);
 
 describe('a case that is taken', () => {
   it('is run once with its id, and a resolving run leaves the row as the run left it', async () => {
@@ -234,29 +233,23 @@ describe('a recorded failure', () => {
 });
 
 describe('a docket that cannot record the failure', () => {
-  it('makes process reject, and the failed handler logs it with the case id', async () => {
+  it('makes process reject', async () => {
     const id = await council.createCase();
     const lost = new Error('the database is gone');
     run.mockRejectedValue(new Error('the debate failed'));
     jest.spyOn(council.docket, 'saveFailure').mockRejectedValue(lost);
 
     await expect(processCase(id)).rejects.toBe(lost);
-    processor.onFailed({ data: { caseId: id } } as Job, lost);
-
-    expect(logged.error.mock.calls).toStrictEqual([
-      [expect.stringContaining(`Case ${id}: the database is gone`), lost.stack],
-    ]);
   });
 });
 
 describe('a run that rejects after the service began to stop', () => {
   it('logs one warning with the case id and the error message, and saves no failure', async () => {
     const id = await council.createCase();
-    Object.defineProperty(processor, 'worker', { value: { close: () => Promise.resolve() } });
     const saveFailure = jest.spyOn(council.docket, 'saveFailure');
-    run.mockImplementation(async () => {
-      await processor.onModuleDestroy();
-      throw new Error('the database is closed');
+    run.mockImplementation(() => {
+      processor.onModuleDestroy();
+      return Promise.reject(new Error('the database is closed'));
     });
 
     await expect(processCase(id)).resolves.toBeUndefined();
@@ -266,5 +259,17 @@ describe('a run that rejects after the service began to stop', () => {
     ]);
     expect(logged.error).not.toHaveBeenCalled();
     expect(saveFailure).not.toHaveBeenCalled();
+  });
+});
+
+describe('a case that was still waiting when the service began to stop', () => {
+  it('is neither taken nor run', async () => {
+    const id = await council.createCase();
+    processor.onModuleDestroy();
+
+    await processCase(id);
+
+    expect(run).not.toHaveBeenCalled();
+    await expect(council.docket.load(id)).resolves.toMatchObject({ status: 'QUEUED' });
   });
 });

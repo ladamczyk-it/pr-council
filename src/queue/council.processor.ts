@@ -1,5 +1,4 @@
-import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
-import { Logger, OnModuleDestroy } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 
 import { Prisma } from '#generated/prisma/client.js';
 import { RetryableError } from '#src/common/retryable-error.js';
@@ -7,12 +6,8 @@ import { CouncilConfig } from '#src/config/council-config.dto.js';
 import { DocketService } from '#src/council/docket.service.js';
 import { OrchestratorService } from '#src/council/orchestrator.service.js';
 
-import { councilQueueName } from './council-queue.js';
-
-import type { Job } from 'bullmq';
-
-@Processor(councilQueueName, { concurrency: 1 })
-export class CouncilProcessor extends WorkerHost implements OnModuleDestroy {
+@Injectable()
+export class CouncilProcessor implements OnModuleDestroy {
   private readonly logger = new Logger(CouncilProcessor.name);
   private isStopping = false;
 
@@ -20,18 +15,18 @@ export class CouncilProcessor extends WorkerHost implements OnModuleDestroy {
     private readonly docket: DocketService,
     private readonly orchestrator: OrchestratorService,
     private readonly config: CouncilConfig
-  ) {
-    super();
-  }
+  ) {}
 
-  // Nest's own shutdown waits for the running job, which can be a whole case. It runs after this
-  // one, and `close` returns the first call's promise.
-  async onModuleDestroy(): Promise<void> {
+  // Does not wait for the running case, which can take long: it is taken again once its lock is stale.
+  onModuleDestroy(): void {
     this.isStopping = true;
-    await this.worker.close(true);
   }
 
-  async process({ data: { caseId } }: Job<{ caseId: number }>): Promise<void> {
+  async process(caseId: number): Promise<void> {
+    if (this.isStopping) {
+      return;
+    }
+
     const taken = await this.docket.takeCase(caseId, this.config.retry.max_retry_attempts);
 
     if (!taken) {
@@ -58,11 +53,6 @@ export class CouncilProcessor extends WorkerHost implements OnModuleDestroy {
 
       await this.saveFailure(caseId, taken.retryCount, error);
     }
-  }
-
-  @OnWorkerEvent('failed')
-  onFailed(job: Job<{ caseId: number }> | undefined, error: Error): void {
-    this.logger.error(`Case ${job?.data.caseId}: ${error.message}`, error.stack);
   }
 
   private async saveFailure(caseId: number, retryCount: number, error: Error): Promise<void> {

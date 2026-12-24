@@ -4,7 +4,7 @@ import { createOctokit } from './create-octokit.js';
 import { GitHubError } from './github-error.js';
 import { GitHubService } from './github.service.js';
 
-import { councilCase, fakeGitHub } from '../../test/helpers/fakeGitHub.js';
+import { appEnv, councilCase, fakeGitHub } from '../../test/helpers/fakeGitHub.js';
 
 const events = ['APPROVE', 'REQUEST_CHANGES', 'COMMENT'] as const;
 const marker = '<!-- pr-council:case=12-1766480000000:final -->';
@@ -14,7 +14,7 @@ let service: GitHubService;
 
 beforeEach(() => {
   github = fakeGitHub();
-  service = new GitHubService(createOctokit({ GITHUB_TOKEN: 'test-token' }));
+  service = new GitHubService(createOctokit(appEnv));
 });
 
 afterEach(() => {

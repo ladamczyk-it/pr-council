@@ -1,7 +1,7 @@
 // Checks checkout and diff against a real pull request on GitHub, made by make-pr.sh in the
-// `pr-council-test` repository. Needs the network and a token, so `npm test` leaves it out:
+// `pr-council-test` repository. Needs the network and the App login, so `npm test` leaves it out:
 //   REAL_GIT_REPO=owner/pr-council-test REAL_GIT_PR=1 NODE_OPTIONS=--experimental-vm-modules node --env-file=.env node_modules/jest/bin/jest.js --testRegex 'real-git.manual.ts$'
-// GITHUB_TOKEN comes from .env.
+// The three GITHUB_APP_* variables come from .env.
 import { execFileSync } from 'node:child_process';
 import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -11,6 +11,8 @@ import { parse } from 'yaml';
 import { parseAndValidate } from '#src/common/validate-dto.js';
 import { CouncilConfig } from '#src/config/council-config.dto.js';
 import { GitService } from '#src/git/git.service.js';
+import { createOctokit } from '#src/github/create-octokit.js';
+import { GitHubService } from '#src/github/github.service.js';
 
 const testTimeout = 360_000;
 // Far above any real case, so no clone of the service is replaced.
@@ -66,7 +68,7 @@ describe('real git', () => {
   let result: Awaited<ReturnType<GitService['diff']>>;
 
   beforeAll(async () => {
-    const token = required('GITHUB_TOKEN');
+    const token = await new GitHubService(createOctokit(process.env)).getToken();
     const repo = required('REAL_GIT_REPO');
     const prNumber = Number(required('REAL_GIT_PR'));
     const config = await parseAndValidate(

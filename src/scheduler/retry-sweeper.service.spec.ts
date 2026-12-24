@@ -24,7 +24,7 @@ const sweeper = (pollCron = '0 0 3 * * *') =>
 
 beforeEach(() => {
   dueCaseIds = jest.fn<DocketService['dueCaseIds']>().mockResolvedValue([3, 5, 8]);
-  enqueue = jest.fn<CouncilQueue['enqueue']>().mockResolvedValue();
+  enqueue = jest.fn<CouncilQueue['enqueue']>();
   schedulerRegistry = new SchedulerRegistry();
 });
 
@@ -41,16 +41,6 @@ describe('RetrySweeperService.sweep', () => {
 
     expect(enqueue.mock.calls).toStrictEqual([[3], [5], [8]]);
   });
-
-  it('stops at the first enqueue that rejects, logs one error and resolves', async () => {
-    const logged = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
-    enqueue.mockResolvedValueOnce().mockRejectedValueOnce(new Error('Redis is down'));
-
-    await expect(sweeper().sweep()).resolves.toBeUndefined();
-
-    expect(enqueue.mock.calls).toStrictEqual([[3], [5]]);
-    expect(logged).toHaveBeenCalledTimes(1);
-  });
 });
 
 describe('RetrySweeperService.onApplicationBootstrap', () => {
@@ -64,8 +54,19 @@ describe('RetrySweeperService.onApplicationBootstrap', () => {
   });
 });
 
+describe('RetrySweeperService.onApplicationBootstrap after a restart', () => {
+  it('sweeps at once, without waiting for the first tick', async () => {
+    sweeper().onApplicationBootstrap();
+    await setImmediate();
+
+    expect(enqueue.mock.calls).toStrictEqual([[3], [5], [8]]);
+  });
+});
+
 const fireRegisteredJob = async () => {
   sweeper().onApplicationBootstrap();
+  await setImmediate();
+  enqueue.mockClear();
   await schedulerRegistry.getCronJob('retry-sweeper').fireOnTick();
   // The job does not wait for the sweep it starts.
   await setImmediate();

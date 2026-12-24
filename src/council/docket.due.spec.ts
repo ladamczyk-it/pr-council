@@ -51,14 +51,11 @@ describe('DocketService.dueCaseIds on a stale case that has used its retries', (
 });
 
 describe('DocketService.dueCaseIds on a QUEUED case', () => {
-  it('gives it only when its last update is 10 minutes old', async () => {
-    const stale = await council.createCase({ updatedAt: minutesAgo(10, 5) });
-    const fresh = await council.createCase({
-      createdAt: minutesAgo(60),
-      updatedAt: minutesAgo(9, 55),
-    });
+  it('gives it whatever its age', async () => {
+    const old = await council.createCase({ updatedAt: minutesAgo(60) });
+    const fresh = await council.createCase();
 
-    await expect(dueAmong([stale, fresh])).resolves.toStrictEqual([stale]);
+    await expect(dueAmong([old, fresh])).resolves.toStrictEqual([old, fresh]);
   });
 });
 

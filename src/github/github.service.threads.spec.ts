@@ -6,7 +6,7 @@ import { createOctokit } from './create-octokit.js';
 import { GitHubError } from './github-error.js';
 import { GitHubService } from './github.service.js';
 
-import { councilCase, fakeGitHub } from '../../test/helpers/fakeGitHub.js';
+import { appEnv, councilCase, fakeGitHub } from '../../test/helpers/fakeGitHub.js';
 
 const { headSha } = councilCase;
 const claim = {
@@ -24,7 +24,7 @@ let service: GitHubService;
 
 beforeEach(() => {
   github = fakeGitHub();
-  service = new GitHubService(createOctokit({ GITHUB_TOKEN: 'test-token' }));
+  service = new GitHubService(createOctokit(appEnv));
 });
 
 afterEach(() => {
@@ -314,7 +314,7 @@ describe('openThread listing', () => {
   });
 
   it('asks for a retry when the listing comes back empty', async () => {
-    globalThis.fetch = () => Promise.resolve(new Response('', { status: 200 }));
+    github.graphqlAnswers.push(new Response(''));
 
     await expect(service.openThread(councilCase, claim, lineAnchor)).rejects.toThrow(
       RetryableError

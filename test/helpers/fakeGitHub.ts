@@ -1,4 +1,19 @@
+import { generateKeyPairSync } from 'node:crypto';
+
 import { jest } from '@jest/globals';
+
+/** A GitHub App login with a throwaway key. */
+export const appEnv = {
+  GITHUB_APP_ID: '123',
+  GITHUB_APP_PRIVATE_KEY: generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+  }).privateKey,
+  GITHUB_APP_INSTALLATION_ID: '456',
+};
+
+export const isTokenPath = (path: string): boolean => path.endsWith('/access_tokens');
 
 export interface FakeComment {
   fullDatabaseId: string;
@@ -44,6 +59,7 @@ export const fakeGitHub = () => {
   const threads: FakeThread[] = [];
   const reviews: FakeComment[] = [];
   const requests: RecordedRequest[] = [];
+  const tokenRequests: RecordedRequest[] = [];
   /** Given to the next posts, in order, in place of the usual answer. */
   const postAnswers: { response: Response; isStored: boolean; meanwhile?: () => void }[] = [];
   /** Given to the next GraphQL requests, in order, in place of the usual answer. */
@@ -56,9 +72,11 @@ export const fakeGitHub = () => {
     tokenAnswers,
     threads,
     reviews,
-    /** Whether the token's user opened the pull request. */
+    /** Whether the App opened the pull request. */
     isOwnPullRequest: false,
+    /** Every request but those for a token, which are in `tokenRequests`. */
     requests,
+    tokenRequests,
     postAnswers,
     nextCommentId: 1000n,
     posts: () => requests.filter(({ path }) => path !== '/graphql'),
@@ -167,7 +185,7 @@ export const fakeGitHub = () => {
       return answerGraphql(body as { query: string; variables: object });
     }
 
-    if (method === 'POST' && path.endsWith('/access_tokens')) {
+    if (method === 'POST' && isTokenPath(path)) {
       return tokenAnswers.shift() ?? installationToken();
     }
 
@@ -194,7 +212,7 @@ export const fakeGitHub = () => {
       path: new URL(input as string).pathname,
       body: init?.body ? JSON.parse(init.body as string) : undefined,
     };
-    requests.push(request);
+    (isTokenPath(request.path) ? tokenRequests : requests).push(request);
 
     return Promise.resolve(answer(request));
   });
