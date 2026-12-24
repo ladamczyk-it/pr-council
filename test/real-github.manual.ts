@@ -148,6 +148,16 @@ describe('real GitHub', () => {
     line = Number(/^@@ -\S+ \+(\d+)/m.exec(file.patch ?? '')?.[1]);
   });
 
+  it('tells whether the author of the pull request has write access', async () => {
+    const { data } = await octokit.rest.pulls.get(pull);
+    const username = data.user.login;
+
+    const hasWriteAccess = await service.hasWriteAccess(councilCase.repo, username);
+    print('write access', { username, hasWriteAccess });
+
+    expect(hasWriteAccess).toStrictEqual(expect.any(Boolean));
+  });
+
   it('opens a thread on a line once', async () => {
     first = await open('C1', 'A line comment.');
 

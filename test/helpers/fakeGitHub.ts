@@ -1,4 +1,4 @@
-import { generateKeyPairSync } from 'node:crypto';
+import { createHmac, generateKeyPairSync } from 'node:crypto';
 
 import { jest } from '@jest/globals';
 
@@ -11,7 +11,14 @@ export const appEnv = {
     privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
   }).privateKey,
   GITHUB_APP_INSTALLATION_ID: '456',
+  GITHUB_WEBHOOK_SECRET: 'webhook-secret',
+  // Empty, so that a developer's .env can't change e2e results.
+  TARGET_EVENTS: '',
 };
+
+/** The `x-hub-signature-256` header GitHub sends with this body. */
+export const sign = (body: string, secret = appEnv.GITHUB_WEBHOOK_SECRET): string =>
+  `sha256=${createHmac('sha256', secret).update(body).digest('hex')}`;
 
 export const isTokenPath = (path: string): boolean => path.endsWith('/access_tokens');
 
@@ -40,8 +47,13 @@ interface RecordedRequest {
   body?: Record<string, unknown>;
 }
 
+/** `unanswered` is a request that never ends. */
+type FakeAnswer = Response | 'unanswered';
+
 const json = (body: string, status = 200): Response =>
   new Response(body, { status, headers: { 'content-type': 'application/json' } });
+
+export const refusal = (status: number): Response => json('{"message":"Refused"}', status);
 
 // The cursor is the index of the next node.
 const page = <Node>(nodes: Node[], cursor?: string) => {
@@ -65,11 +77,16 @@ export const fakeGitHub = () => {
   /** Given to the next GraphQL requests, in order, in place of the usual answer. */
   const graphqlAnswers: Response[] = [];
   /** Given to the next token requests, in order, in place of a new token. */
-  const tokenAnswers: Response[] = [];
+  const tokenAnswers: FakeAnswer[] = [];
+  /** Given to the next permission requests, in order, in place of `permission`. */
+  const permissionAnswers: FakeAnswer[] = [];
   let tokenCount = 0;
   const github = {
     graphqlAnswers,
     tokenAnswers,
+    permissionAnswers,
+    /** What every user may do in the repository. */
+    permission: 'write' as string | undefined,
     threads,
     reviews,
     /** Whether the App opened the pull request. */
@@ -83,7 +100,7 @@ export const fakeGitHub = () => {
     /** `meanwhile` is what happens on GitHub while the post is being refused. */
     refuse: (status: number, meanwhile?: () => void) =>
       postAnswers.push({
-        response: json('{"message":"Refused"}', status),
+        response: refusal(status),
         isStored: false,
         meanwhile,
       }),
@@ -180,7 +197,7 @@ export const fakeGitHub = () => {
       201
     );
 
-  const answer = ({ method, path, body }: RecordedRequest): Response => {
+  const answer = ({ method, path, body }: RecordedRequest): FakeAnswer => {
     if (method === 'POST' && path === '/graphql') {
       return answerGraphql(body as { query: string; variables: object });
     }
@@ -191,6 +208,10 @@ export const fakeGitHub = () => {
 
     if (method === 'POST' && /\/pulls\/\d+\/comments$/.test(path)) {
       return postComment(body?.body as string);
+    }
+
+    if (method === 'GET' && /\/collaborators\/[^/]+\/permission$/.test(path)) {
+      return permissionAnswers.shift() ?? json(JSON.stringify({ permission: github.permission }));
     }
 
     const rootId = /\/pulls\/\d+\/comments\/(\d+)\/replies$/.exec(path)?.[1];
@@ -214,7 +235,11 @@ export const fakeGitHub = () => {
     };
     (isTokenPath(request.path) ? tokenRequests : requests).push(request);
 
-    return Promise.resolve(answer(request));
+    const response = answer(request);
+
+    return response === 'unanswered'
+      ? new Promise<Response>(() => undefined)
+      : Promise.resolve(response);
   });
 
   return github;

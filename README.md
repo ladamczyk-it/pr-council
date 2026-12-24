@@ -2,7 +2,7 @@
 
 Reviews GitHub pull requests through a debate between three AI roles: a prosecutor raises claims, an attorney defends the code, and a judge settles what they can't agree on.
 
-**Status: scaffold.** The app starts and has its database, configuration and Docker files, and runs queued cases in the background, but has no routes yet.
+**Status: in development.** The app takes pull request events from GitHub, turns them into cases and runs queued cases in the background.
 
 ## Local setup
 
@@ -13,9 +13,26 @@ cp .env.example .env   # then switch to the commented host values
 npm run dev
 ```
 
-The council logs in as a GitHub App, so it comments as `<app name>[bot]`; personal tokens are not supported. To start, the service needs `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` and `GITHUB_APP_INSTALLATION_ID`, for an App installed on the reviewed repositories with Pull requests and Contents both read and write. Contents write is there because GitHub refuses to resolve a review thread without it.
+The council logs in as a GitHub App, so it comments as `<app name>[bot]`; personal tokens are not supported. To start, the service needs `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_APP_INSTALLATION_ID` and `GITHUB_WEBHOOK_SECRET`, for an App installed on the reviewed repositories with Pull requests and Contents both read and write. Contents write is there because GitHub refuses to resolve a review thread without it.
 
 `npm test` runs the tests, and `npm run qoq:check` the quality gates.
+
+## Webhook
+
+In the GitHub App's settings (not a webhook per repository):
+
+- Point the webhook URL to the service's `/webhooks/github` path.
+- Set the content type to `application/json`. A form-encoded event is silently ignored.
+- Set the webhook secret to the value of `GITHUB_WEBHOOK_SECRET`.
+- Subscribe to "Pull request".
+
+`TARGET_EVENTS` lists the pull request actions that start a case, by default `opened,synchronize,reopened,ready_for_review,edited`. `edited` counts only when the base branch changed.
+
+Only pull requests by authors with write access get a review, never drafts or bots.
+
+GitHub does not resend a failed delivery. After a 503 (the access check failed), redeliver it from the App's settings.
+
+Turn on "Dismiss stale approvals" on the reviewed repositories, because the council does not withdraw its own approval. That the setting also covers a changed base branch is untested.
 
 ## Docker
 

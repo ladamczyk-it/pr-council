@@ -276,12 +276,45 @@ export class GitHubService {
     return token;
   }
 
+  async hasWriteAccess(repo: string, username: string): Promise<boolean> {
+    // A race, not a signal: the limit covers the token request, and `fetchWithTimeout` sets its own.
+    let timer: NodeJS.Timeout | undefined;
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new RetryableError('check write access got no answer within 8 seconds')),
+        8000
+      );
+    });
+
+    try {
+      return await Promise.race([this.readWriteAccess(repo, username), deadline]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async resolveThread(threadId: string): Promise<boolean> {
     return this.setResolved('resolveReviewThread', threadId);
   }
 
   async reopenThread(threadId: string): Promise<boolean> {
     return this.setResolved('unresolveReviewThread', threadId);
+  }
+
+  private async readWriteAccess(repo: string, username: string): Promise<boolean> {
+    const [owner, repoName] = repo.split('/');
+
+    try {
+      const { data } = await this.octokit.rest.repos.getCollaboratorPermissionLevel({
+        owner,
+        repo: repoName,
+        username,
+      });
+
+      return data.permission === 'admin' || data.permission === 'write';
+    } catch (error) {
+      throw toCouncilError('check write access', error);
+    }
   }
 
   // A refusal must not stop the case, so it is a `false`, not an error.

@@ -1,12 +1,12 @@
 import { NestFactory } from '@nestjs/core';
 
+import { appOptions, configureApp } from './app-setup.js';
 import { AppModule } from './app.module.js';
-import { createGlobalValidationPipe } from './common/global-validation-pipe.js';
 
-// rawBody: GitHub signs the exact bytes, so the webhook guard needs req.rawBody.
-const app = await NestFactory.create(AppModule, { rawBody: true });
+import type { NestExpressApplication } from '@nestjs/platform-express';
 
-app.useGlobalPipes(createGlobalValidationPipe());
+const app = await NestFactory.create<NestExpressApplication>(AppModule, appOptions);
+configureApp(app);
 app.enableShutdownHooks();
 
 await app.listen(Number(process.env.PORT) || 3000);
