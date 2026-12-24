@@ -40,6 +40,9 @@ interface RecordedRequest {
   body?: Record<string, unknown>;
 }
 
+/** `unanswered` is a request that never ends. */
+type FakeAnswer = Response | 'unanswered';
+
 const json = (body: string, status = 200): Response =>
   new Response(body, { status, headers: { 'content-type': 'application/json' } });
 
@@ -65,11 +68,16 @@ export const fakeGitHub = () => {
   /** Given to the next GraphQL requests, in order, in place of the usual answer. */
   const graphqlAnswers: Response[] = [];
   /** Given to the next token requests, in order, in place of a new token. */
-  const tokenAnswers: Response[] = [];
+  const tokenAnswers: FakeAnswer[] = [];
+  /** Given to the next permission requests, in order, in place of `permission`. */
+  const permissionAnswers: FakeAnswer[] = [];
   let tokenCount = 0;
   const github = {
     graphqlAnswers,
     tokenAnswers,
+    permissionAnswers,
+    /** What every user may do in the repository. */
+    permission: 'write' as string | undefined,
     threads,
     reviews,
     /** Whether the App opened the pull request. */
@@ -180,7 +188,7 @@ export const fakeGitHub = () => {
       201
     );
 
-  const answer = ({ method, path, body }: RecordedRequest): Response => {
+  const answer = ({ method, path, body }: RecordedRequest): FakeAnswer => {
     if (method === 'POST' && path === '/graphql') {
       return answerGraphql(body as { query: string; variables: object });
     }
@@ -191,6 +199,10 @@ export const fakeGitHub = () => {
 
     if (method === 'POST' && /\/pulls\/\d+\/comments$/.test(path)) {
       return postComment(body?.body as string);
+    }
+
+    if (method === 'GET' && /\/collaborators\/[^/]+\/permission$/.test(path)) {
+      return permissionAnswers.shift() ?? json(JSON.stringify({ permission: github.permission }));
     }
 
     const rootId = /\/pulls\/\d+\/comments\/(\d+)\/replies$/.exec(path)?.[1];
@@ -214,7 +226,11 @@ export const fakeGitHub = () => {
     };
     (isTokenPath(request.path) ? tokenRequests : requests).push(request);
 
-    return Promise.resolve(answer(request));
+    const response = answer(request);
+
+    return response === 'unanswered'
+      ? new Promise<Response>(() => undefined)
+      : Promise.resolve(response);
   });
 
   return github;
