@@ -7,10 +7,12 @@ import { Queue } from 'bullmq';
 import { OrchestratorService } from '#src/council/orchestrator.service.js';
 import { PrismaService } from '#src/prisma/prisma.service.js';
 import { CouncilQueue } from '#src/queue/council-queue.js';
+import { RetrySweeperService } from '#src/scheduler/retry-sweeper.service.js';
 
 import { getApp } from './helpers/getApp.js';
 
 import type { INestApplication } from '@nestjs/common';
+import type { Prisma } from '#generated/prisma/client.js';
 
 let app: INestApplication;
 let closing: Promise<void> | undefined;
@@ -56,7 +58,7 @@ afterAll(async () => {
   await database.$disconnect();
 });
 
-const createCase = async () => {
+const createCase = async (overrides: Partial<Prisma.CaseCreateInput> = {}) => {
   const { id } = await app.get(PrismaService).case.create({
     data: {
       repo: 'acme/shop',
@@ -65,6 +67,7 @@ const createCase = async () => {
       headSha: 'b',
       headRef: 'feature',
       prTitle: 'Title',
+      ...overrides,
     },
   });
   createdIds.push(id);
@@ -73,10 +76,10 @@ const createCase = async () => {
 };
 
 /** Whether `condition` came true before the limit. */
-const becomesTrue = async (condition: () => boolean, limitMs = 3000) => {
+const becomesTrue = async (condition: () => boolean | Promise<boolean>, limitMs = 3000) => {
   const deadline = Date.now() + limitMs;
 
-  while (!condition() && Date.now() < deadline) {
+  while (!(await condition()) && Date.now() < deadline) {
     await sleep(10);
   }
 
@@ -171,5 +174,49 @@ describe('a run that rejects once the app is stopping', () => {
     await sleep(500);
 
     await expect(rowOf(id)).resolves.toMatchObject({ status: 'IN_PROGRESS', lastError: null });
+  });
+});
+
+const elevenMinutesAgo = () => new Date(Date.now() - 11 * 60 * 1000);
+
+/** A case whose run died at turn 2, leaving a stale lock. */
+const createCrashedCase = (retryCount = 0) =>
+  createCase({ status: 'IN_PROGRESS', currentTurn: 2, lockedAt: elevenMinutesAgo(), retryCount });
+
+describe('a sweep over a crashed case', () => {
+  it('runs it once more, counting one retry and keeping its turn', async () => {
+    const id = await createCrashedCase();
+
+    await app.get(RetrySweeperService).sweep();
+
+    await expect(becomesTrue(() => isRun(id))).resolves.toBe(true);
+    // Long enough for a second run to start, if one were queued.
+    await sleep(500);
+    expect(run.mock.calls.filter(([ran]) => ran === id)).toHaveLength(1);
+    await expect(rowOf(id)).resolves.toMatchObject({ retryCount: 1, currentTurn: 2 });
+  });
+
+  it('fails it for good, without running it, when no retry is left', async () => {
+    const id = await createCrashedCase(10);
+
+    await app.get(RetrySweeperService).sweep();
+
+    await expect(
+      becomesTrue(async () => (await rowOf(id)).status === 'FAILED_PERMANENT')
+    ).resolves.toBe(true);
+    // Long enough for a run to start, if one were.
+    await sleep(500);
+    expect(isRun(id)).toBe(false);
+  });
+});
+
+describe('a sweep over a queued case that lost its job', () => {
+  it('runs it, counting no retry', async () => {
+    const id = await createCase({ updatedAt: elevenMinutesAgo() });
+
+    await app.get(RetrySweeperService).sweep();
+
+    await expect(becomesTrue(() => isRun(id))).resolves.toBe(true);
+    await expect(rowOf(id)).resolves.toMatchObject({ retryCount: 0 });
   });
 });
