@@ -37,7 +37,7 @@ The hidden note in everything the council posts that says which case, claim and 
 _Avoid_: Tag, signature
 
 **Case**:
-One review of one commit of a pull request, with its own number.
+One review of one commit of a pull request against one base branch, with its own number.
 _Avoid_: Review, run
 
 **Claim**:
@@ -71,3 +71,7 @@ _Avoid_: Claim (a claim is a problem the prosecutor raises), lock, pick up
 **Retry**:
 Another attempt at a case after a failure or a crash. It repeats only the turn that was not finished.
 _Avoid_: Rerun, restart
+
+**Supersede**:
+To end a running case because its pull request has moved on to another commit or base branch.
+_Avoid_: Cancel, replace
