@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [],
+    "deny": ["Bash", "Edit", "Write", "NotebookEdit", "Read", "WebFetch", "WebSearch"]
+  },
+  "disableAllHooks": true
+}

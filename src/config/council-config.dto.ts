@@ -14,7 +14,7 @@ import {
 
 // Property names match council.config.yaml.
 
-const SEVERITIES = ['BLOCKER', 'WARNING', 'NIT'];
+export const SEVERITIES = ['BLOCKER', 'WARNING', 'NIT'] as const;
 
 class RetryConfig {
   @IsString()
@@ -38,7 +38,7 @@ class RetryConfig {
   backoff_minutes: number[];
 }
 
-class RoleConfig {
+export class RoleConfig {
   @IsIn(['claude', 'agy'])
   engine: 'claude' | 'agy';
 

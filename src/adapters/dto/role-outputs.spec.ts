@@ -1,0 +1,142 @@
+import { parseAndValidate } from '#src/common/validate-dto.js';
+
+import { ProsecutorClaimsDto, prosecutorClaimsSchema } from './prosecutor-claims.dto.js';
+import {
+  ProsecutorEvaluationDto,
+  prosecutorEvaluationSchema,
+} from './prosecutor-evaluation.dto.js';
+import { JudgeVerdictDto, judgeVerdictSchema } from './judge-verdict.dto.js';
+
+const completeClaims = {
+  claims: [
+    {
+      file: 'src/rate-limit.ts',
+      startLine: 3,
+      endLine: 5,
+      severity: 'BLOCKER',
+      title: 'Limit is never reset',
+      objection: 'The counter only grows, so the 6th request is refused forever.',
+    },
+  ],
+};
+
+const completeEvaluation = {
+  evaluations: [
+    {
+      code: 'C1',
+      status: 'UPHELD',
+      reason: 'The counter is never reset in the code shown.',
+    },
+  ],
+};
+
+const completeVerdict = {
+  verdicts: [
+    {
+      code: 'C1',
+      status: 'SUSTAINED',
+      rationale: 'The defense cites no line that resets the counter.',
+    },
+  ],
+};
+
+describe('role outputs', () => {
+  it('a complete fixture of each DTO validates and returns its class', async () => {
+    expect(await parseAndValidate(ProsecutorClaimsDto, completeClaims)).toBeInstanceOf(
+      ProsecutorClaimsDto
+    );
+    expect(await parseAndValidate(ProsecutorEvaluationDto, completeEvaluation)).toBeInstanceOf(
+      ProsecutorEvaluationDto
+    );
+    expect(await parseAndValidate(JudgeVerdictDto, completeVerdict)).toBeInstanceOf(
+      JudgeVerdictDto
+    );
+  });
+
+  it('the complete claim has the keys of the schema item', () => {
+    expect(Object.keys(completeClaims.claims[0]).sort()).toStrictEqual(
+      Object.keys(prosecutorClaimsSchema.properties.claims.items.properties).sort()
+    );
+  });
+
+  it('the complete evaluation has the keys of the schema item', () => {
+    expect(Object.keys(completeEvaluation.evaluations[0]).sort()).toStrictEqual(
+      Object.keys(prosecutorEvaluationSchema.properties.evaluations.items.properties).sort()
+    );
+  });
+
+  it('the complete verdict has the keys of the schema item', () => {
+    expect(Object.keys(completeVerdict.verdicts[0]).sort()).toStrictEqual(
+      Object.keys(judgeVerdictSchema.properties.verdicts.items.properties).sort()
+    );
+  });
+
+  it('an empty claims array validates', async () => {
+    expect(await parseAndValidate(ProsecutorClaimsDto, { claims: [] })).toBeInstanceOf(
+      ProsecutorClaimsDto
+    );
+  });
+
+  it('a claim without startLine and endLine validates', async () => {
+    const [{ file, severity, title, objection }] = completeClaims.claims;
+    const claim = { file, severity, title, objection };
+
+    const result = await parseAndValidate(ProsecutorClaimsDto, { claims: [claim] });
+
+    expect(result).toBeInstanceOf(ProsecutorClaimsDto);
+  });
+
+  it('a claim with severity CRITICAL is refused naming severity', async () => {
+    const claim = { ...completeClaims.claims[0], severity: 'CRITICAL' };
+
+    await expect(parseAndValidate(ProsecutorClaimsDto, { claims: [claim] })).rejects.toThrow(
+      'claims.0.severity'
+    );
+  });
+
+  it('a claim with startLine 0 is refused', async () => {
+    const claim = { ...completeClaims.claims[0], startLine: 0 };
+
+    await expect(parseAndValidate(ProsecutorClaimsDto, { claims: [claim] })).rejects.toThrow(
+      'claims.0.startLine'
+    );
+  });
+
+  it.each(['startLine', 'endLine'])('a claim with %s null is refused', async (field) => {
+    const claim = { ...completeClaims.claims[0], [field]: null };
+
+    await expect(parseAndValidate(ProsecutorClaimsDto, { claims: [claim] })).rejects.toThrow(
+      `claims.0.${field}`
+    );
+  });
+
+  it('a claim with an unknown key is refused', async () => {
+    const claim = { ...completeClaims.claims[0], confidence: 0.9 };
+
+    await expect(parseAndValidate(ProsecutorClaimsDto, { claims: [claim] })).rejects.toThrow(
+      'confidence'
+    );
+  });
+
+  it('a claim wrapped in an array is refused', async () => {
+    await expect(
+      parseAndValidate(ProsecutorClaimsDto, { claims: [[completeClaims.claims[0]]] })
+    ).rejects.toThrow('each value in claims must be an object');
+  });
+
+  it('an evaluation with status SUSTAINED is refused', async () => {
+    const evaluation = { ...completeEvaluation.evaluations[0], status: 'SUSTAINED' };
+
+    await expect(
+      parseAndValidate(ProsecutorEvaluationDto, { evaluations: [evaluation] })
+    ).rejects.toThrow('evaluations.0.status');
+  });
+
+  it('a verdict with status UPHELD is refused', async () => {
+    const verdict = { ...completeVerdict.verdicts[0], status: 'UPHELD' };
+
+    await expect(parseAndValidate(JudgeVerdictDto, { verdicts: [verdict] })).rejects.toThrow(
+      'verdicts.0.status'
+    );
+  });
+});
