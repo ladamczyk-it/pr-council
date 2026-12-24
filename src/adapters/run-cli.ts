@@ -24,6 +24,7 @@ interface Execution {
 
 const stdoutByteLimit = 10 * 1024 * 1024;
 const stderrCharacterLimit = 100_000;
+const versionCheckTimeoutInMilliseconds = 5000;
 
 // Node reports a NUL byte in an argument as ERR_INVALID_ARG_VALUE.
 const permanentStartErrorCodes = ['ENOENT', 'EACCES', 'E2BIG', 'ERR_INVALID_ARG_VALUE'];
@@ -37,7 +38,7 @@ const describeStartError = (binary: string, cause: NodeJS.ErrnoException): Error
 };
 
 const startCli = (
-  { binary, args }: Command,
+  { binary, args }: Pick<Command, 'binary' | 'args'>,
   workingDirectory: string
 ): ChildProcessWithoutNullStreams => {
   const { PATH, HOME, LANG } = process.env;
@@ -112,6 +113,43 @@ const execute = (command: Command, workingDirectory: string): Promise<Execution>
     // EPIPE when the CLI exits without reading; its exit code tells more.
     child.stdin.on('error', () => undefined);
     child.stdin.end(input);
+  });
+
+/** Rejects unless `<binary> --version` exits with code 0 within 5 seconds. */
+export const checkCliStarts = (binary: Command['binary']): Promise<void> =>
+  new Promise((resolve, reject) => {
+    // agy runs the hooks of the folder it starts in, and only root can write to /.
+    const child = startCli({ binary, args: ['--version'] }, '/');
+    child.on('error', (error) => reject(describeStartError(binary, error)));
+
+    // The start failed, and 'error' follows.
+    if (child.pid === undefined) {
+      return;
+    }
+
+    const stopGroup = superviseProcessGroup(child);
+    const fail = (ending: string): void => reject(new Error(`${binary} --version ${ending}`));
+    const deadline = setTimeout(() => {
+      fail('did not finish within 5 s');
+      stopGroup();
+    }, versionCheckTimeoutInMilliseconds);
+
+    // Not 'close': a child that left the process group can hold the pipes open.
+    child.on('exit', (exitCode, signal) => {
+      clearTimeout(deadline);
+
+      if (exitCode === 0) {
+        resolve();
+      } else if (exitCode === null) {
+        fail(`was ended by ${signal}`);
+      } else {
+        fail(`exited with code ${exitCode}`);
+      }
+    });
+    // Unread output would fill the pipe and stall the CLI.
+    child.stdout.resume();
+    child.stderr.resume();
+    child.stdin.end();
   });
 
 const parseJson = (text: string): unknown => {

@@ -61,3 +61,11 @@ done
 ```
 
 Inside the container, the files in `docker/` replace the host's settings, CLAUDE.md, GEMINI.md and agy MCP list and hooks (read-only), and the host's plugins, skills, agents, commands, rules and knowledge folders are empty. Login files are untouched. `~/.gemini/settings.json` is not overridden, because it selects the login method, so anything else set in it still applies. agy runs hooks even with tools denied; that it reads global hooks from `~/.gemini/config/hooks.json` is inferred. None of this is verified with real logins.
+
+## Health
+
+`GET /health` answers 200 when the database and every configured CLI pass their check, and 503 when any check is `failed`.
+
+For a CLI, `ok` means that it starts, not that it is logged in. CLI results are remembered, so they can be a minute old.
+
+An answer can take up to about 5 seconds, so set a monitor's timeout above 6 seconds.

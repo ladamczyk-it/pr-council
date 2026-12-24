@@ -2,11 +2,10 @@ import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { SchedulerRegistry } from '@nestjs/schedule';
 import { CronJob } from 'cron';
 
+import { messageOf } from '#src/common/message-of.js';
 import { CouncilConfig } from '#src/config/council-config.dto.js';
 import { DocketService } from '#src/council/docket.service.js';
 import { CouncilQueue } from '#src/queue/council-queue.js';
-
-const messageOf = (thrown: unknown) => (thrown instanceof Error ? thrown.message : String(thrown));
 
 @Injectable()
 export class RetrySweeperService implements OnApplicationBootstrap {

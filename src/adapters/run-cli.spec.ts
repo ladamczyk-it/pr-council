@@ -16,7 +16,7 @@ jest.unstable_mockModule('node:fs/promises', () => ({
   writeFile: jest.fn(fsPromises.writeFile),
 }));
 const { mkdtemp, writeFile } = await import('node:fs/promises');
-const { runCli } = await import('./run-cli.js');
+const { checkCliStarts, runCli } = await import('./run-cli.js');
 
 const originalEnv = process.env;
 let cli: FakeCli;
@@ -34,8 +34,8 @@ const run = (
 const overTenMebibytes = JSON.stringify({ text: 'x'.repeat(10 * 1024 * 1024) });
 
 // A killed orphan stays visible until init reaps it.
-const isGone = async (pid: number | undefined): Promise<boolean> => {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
+const isGone = async (pid: number | undefined, attempts = 100): Promise<boolean> => {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
     try {
       process.kill(Number(pid), 0);
     } catch (error) {
@@ -292,4 +292,111 @@ describe('runCli', () => {
 
     expect(stderr).toBe(`${'x'.repeat(99_997)}end`);
   });
+});
+
+describe('checkCliStarts', () => {
+  const check = (behaviour: Parameters<typeof fakeCli>[1] = {}): Promise<void> => {
+    cli = fakeCli('claude', behaviour);
+    process.env.PATH = `${cli.directory}${delimiter}${originalEnv.PATH}`;
+
+    return checkCliStarts('claude');
+  };
+
+  beforeEach(() => {
+    process.env = { ...originalEnv };
+  });
+
+  afterEach(() => {
+    process.env = originalEnv;
+    rmSync(cli.directory, { recursive: true, force: true });
+  });
+
+  it('resolves for a CLI that exits 0', async () => {
+    await expect(check()).resolves.toBeUndefined();
+  });
+
+  it('hands the CLI only --version and an empty, closed stdin', async () => {
+    await check();
+
+    const { args, stdin } = cli.readRecording();
+
+    expect(args).toStrictEqual(['--version']);
+    expect(stdin).toBe('');
+  });
+
+  it('hands the CLI no variable but PATH, HOME and LANG', async () => {
+    Object.assign(process.env, {
+      HOME: '/home/council',
+      LANG: 'C.UTF-8',
+      GITHUB_WEBHOOK_SECRET: 'secret',
+    });
+
+    await check();
+
+    const { env } = cli.readRecording();
+    // macOS adds this one to every process.
+    delete env.__CF_USER_TEXT_ENCODING;
+
+    expect(env).toStrictEqual({
+      PATH: process.env.PATH,
+      HOME: '/home/council',
+      LANG: 'C.UTF-8',
+    });
+  });
+
+  it('starts the CLI in /', async () => {
+    await check();
+
+    expect(cli.readRecording().workingDirectory).toBe('/');
+  });
+
+  it('rejects a CLI that exits 3 with its exit code, without its stderr', async () => {
+    const error = await failureOf(check({ exitCode: 3, stderr: 'token expired' }));
+
+    expect(error).toHaveProperty('message', 'claude --version exited with code 3');
+  });
+
+  it('names the signal that ended the CLI', async () => {
+    const error = await failureOf(check({ signal: 'SIGTERM' }));
+
+    expect(error).toHaveProperty('message', 'claude --version was ended by SIGTERM');
+  });
+
+  it('rejects a missing binary as one that did not start', async () => {
+    cli = fakeCli('agy');
+    // The fake needs node, and nothing else may be found.
+    symlinkSync(process.execPath, join(cli.directory, 'node'));
+    process.env.PATH = cli.directory;
+
+    const error = await failureOf(checkCliStarts('claude'));
+
+    expect(error).toHaveProperty('message', expect.stringMatching(/^claude did not start: /));
+  });
+
+  it('rejects a CLI that ignores SIGTERM after 5 s', async () => {
+    const startedAt = Date.now();
+
+    const error = await failureOf(check({ ignoresSigterm: true }));
+
+    expect(Date.now() - startedAt).toBeLessThan(6000);
+    expect(error).toHaveProperty('message', 'claude --version did not finish within 5 s');
+    // SIGKILL comes 5 s after SIGTERM, later than isGone waits by default.
+    expect(await isGone(cli.readRecording().pid, 200)).toBe(true);
+  }, 20_000);
+
+  it('resolves while an escaped child still holds the pipes', async () => {
+    const startedAt = Date.now();
+
+    await check({ child: 'escaped' }).finally(() =>
+      process.kill(Number(cli.readRecording().childPid), 'SIGKILL')
+    );
+
+    expect(Date.now() - startedAt).toBeLessThan(2000);
+  }, 20_000);
+
+  it('resolves for a CLI that prints more than a pipe holds', async () => {
+    const output = 'x'.repeat(1024 * 1024);
+
+    await expect(check({ stdout: output, stderr: output })).resolves.toBeUndefined();
+  }, 10_000);
 });
