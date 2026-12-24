@@ -65,22 +65,7 @@ export class WebhookController {
       return { ignored: 'this action does not start a case' };
     }
 
-    // Listed one by one: Prisma refuses the fields that are not columns of a case.
-    const columns = {
-      repo,
-      prNumber,
-      baseRef,
-      headRef,
-      baseSha,
-      headSha,
-      prTitle,
-      prBody,
-      prUpdatedAt,
-    };
-
     if (isDraft) {
-      await this.docket.supersedeForDraft(columns);
-
       return { ignored: 'the pull request is a draft' };
     }
 
@@ -92,7 +77,18 @@ export class WebhookController {
       return { ignored: 'the author has no write access' };
     }
 
-    const answer = await this.docket.openCase(columns);
+    // Listed one by one: Prisma refuses the fields that are not columns of a case.
+    const answer = await this.docket.openCase({
+      repo,
+      prNumber,
+      baseRef,
+      headRef,
+      baseSha,
+      headSha,
+      prTitle,
+      prBody,
+      prUpdatedAt,
+    });
 
     if ('caseId' in answer) {
       this.queue.enqueue(answer.caseId);
