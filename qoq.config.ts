@@ -1,6 +1,8 @@
 import type { QoqConfig } from '@ladamczyk/qoq-cli';
 
 export default {
+  stats: true,
+  learning: true,
   format: {
     sources: ['.'],
   },
