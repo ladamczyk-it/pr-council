@@ -42,10 +42,13 @@ const runningCase = (id: number) => ({
   status: { in: ['QUEUED', 'IN_PROGRESS', 'RETRY_WAIT', 'AWAITING_JUDGE'] satisfies CaseStatus[] },
 });
 
+// The statuses of a case that a run has taken and is working on.
+const takenStatuses: CaseStatus[] = ['IN_PROGRESS', 'AWAITING_JUDGE'];
+
 const statusBefore = (role: RoleType): CaseStatus =>
   role === 'JUDGE' ? 'AWAITING_JUDGE' : 'IN_PROGRESS';
 
-const staleAfterMs = 10 * 60 * 1000;
+const staleAfterMilliseconds = 10 * 60 * 1000;
 const silentStop = 'the run stopped without recording an error';
 
 type TakeChanges = {
@@ -69,8 +72,8 @@ const changesOnTake = (found: Case, retryLimit: number): TakeChanges | null => {
     return nextRetryAt && nextRetryAt <= now ? taken : null;
   }
 
-  const isRunning = status === 'IN_PROGRESS' || status === 'AWAITING_JUDGE';
-  const isStale = lockedAt !== null && lockedAt.getTime() < now.getTime() - staleAfterMs;
+  const isRunning = takenStatuses.includes(status);
+  const isStale = lockedAt !== null && lockedAt.getTime() < now.getTime() - staleAfterMilliseconds;
 
   if (!isRunning || !isStale) {
     return null;
@@ -178,7 +181,7 @@ export class DocketService {
       where: {
         id: caseId,
         retryCount: takenRetryCount,
-        status: { in: ['IN_PROGRESS', 'AWAITING_JUDGE'] },
+        status: { in: takenStatuses },
       },
       data: { ...failure, lastError: failure.lastError.slice(0, 1000) },
     });
