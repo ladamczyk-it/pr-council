@@ -42,11 +42,11 @@ A pull request event becomes a case. The routes below read and retry cases:
 - `GET /cases/:id` shows one case. It answers 404 when the case is unknown.
 - `POST /cases/:id/retry` queues a case again. It answers 202 with the case id. It answers 409 when the case is not `RETRY_WAIT` or `FAILED_PERMANENT`, when it is not the newest case of its pull request, or when it changed while being retried.
 
-The app has no login. Whoever reaches the port can read cases and retry them. Behind a reverse proxy, expose only `/webhooks/github`. `npm run dev` listens on every interface, so use it only on a network you trust.
+The app has no login. Whoever reaches the port can read cases and retry them. The case routes answer only when the `Host` header names this machine: `localhost`, `127.0.0.1` or `[::1]`. Other hosts get 403. That check is not a login. Behind a reverse proxy, expose only `/webhooks/github`. `npm run dev` listens on every interface, so use it only on a network you trust.
 
-A web page open in a browser on the same machine can trigger a retry. The service sends no CORS headers, so a page from any site can send the POST.
+A web page open in a browser on the same machine can trigger a retry. The browser sends the POST either way, and CORS headers only decide whether the page can read the answer. Changing CORS headers does not stop it.
 
-`PORT` sets the port, and defaults to 3000. In Docker it also sets the host port on `127.0.0.1`, so both sides stay equal.
+`PORT` sets the port, and defaults to 3000. In Docker it also sets the host port on `127.0.0.1`. Set `PORT` in `.env` only. If `PORT` is exported in your shell, the compose port mapping takes the shell value while the container still reads `.env`, so the two can differ.
 
 ## Docker
 
