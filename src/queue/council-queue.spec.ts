@@ -19,7 +19,7 @@ describe('CouncilQueue with real Redis', () => {
   let worker: Worker | undefined;
 
   const removeJobs = async () => {
-    for (const caseId of [900001, 900002, 900003]) {
+    for (const caseId of [900001, 900002, 900003, 900004]) {
       await queue.remove(`case-${caseId}`);
     }
   };
@@ -91,6 +91,29 @@ describe('CouncilQueue with real Redis', () => {
     expect(waiting.map(({ id, data }) => ({ id, data }))).toStrictEqual([
       { id: 'case-900001', data: { caseId: 900001 } },
     ]);
+  });
+
+  it('resolves and adds no second job for a case whose job is active', async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    worker = new Worker('pr-council', () => held, { connection });
+    const active = once(worker, 'active');
+    const completed = once(worker, 'completed');
+    await councilQueue.enqueue(900004);
+    await active;
+
+    try {
+      await expect(councilQueue.enqueue(900004)).resolves.toBeUndefined();
+
+      const jobs = await queue.getJobs();
+      expect(jobs.filter(({ data }) => data.caseId === 900004)).toHaveLength(1);
+    } finally {
+      // A held job stays locked, and a locked job cannot be removed.
+      release();
+      await completed;
+    }
   });
 
   it('tries a job once and keeps it neither when it completes nor when it fails', async () => {

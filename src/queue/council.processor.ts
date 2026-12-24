@@ -45,13 +45,15 @@ export class CouncilProcessor extends WorkerHost implements OnModuleDestroy {
     try {
       await this.orchestrator.run(caseId);
     } catch (thrown) {
+      const error = thrown instanceof Error ? thrown : new Error(String(thrown));
+
       // Stopping can itself fail the run, for example by closing the database. The case stays
       // locked, and is taken again once it is stale.
       if (this.isStopping) {
+        this.logger.warn(`Case ${caseId} run rejected while stopping: ${error.message}`);
         return;
       }
 
-      const error = thrown instanceof Error ? thrown : new Error(String(thrown));
       await this.saveFailure(caseId, taken.retryCount, error);
     }
   }

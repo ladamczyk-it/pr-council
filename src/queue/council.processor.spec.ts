@@ -247,3 +247,23 @@ describe('a docket that cannot record the failure', () => {
     ]);
   });
 });
+
+describe('a run that rejects after the service began to stop', () => {
+  it('logs one warning with the case id and the error message, and saves no failure', async () => {
+    const id = await council.createCase();
+    Object.defineProperty(processor, 'worker', { value: { close: () => Promise.resolve() } });
+    const saveFailure = jest.spyOn(council.docket, 'saveFailure');
+    run.mockImplementation(async () => {
+      await processor.onModuleDestroy();
+      throw new Error('the database is closed');
+    });
+
+    await expect(process(id)).resolves.toBeUndefined();
+
+    expect(logged.warn.mock.calls).toStrictEqual([
+      [expect.stringMatching(new RegExp(`Case ${id} .*the database is closed`))],
+    ]);
+    expect(logged.error).not.toHaveBeenCalled();
+    expect(saveFailure).not.toHaveBeenCalled();
+  });
+});

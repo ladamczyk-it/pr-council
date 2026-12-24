@@ -2,9 +2,11 @@ import { strictEqual } from 'node:assert';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { jest } from '@jest/globals';
+import { Logger } from '@nestjs/common';
 import { SchedulerRegistry } from '@nestjs/schedule';
 import { Queue } from 'bullmq';
 
+import { DocketService } from '#src/council/docket.service.js';
 import { OrchestratorService } from '#src/council/orchestrator.service.js';
 import { PrismaService } from '#src/prisma/prisma.service.js';
 import { CouncilQueue } from '#src/queue/council-queue.js';
@@ -183,6 +185,24 @@ describe('a run that rejects once the app is stopping', () => {
     await sleep(500);
 
     await expect(rowOf(id)).resolves.toMatchObject({ status: 'IN_PROGRESS', lastError: null });
+  });
+});
+
+describe('a failure that cannot be saved', () => {
+  it('is logged by the failed handler of the worker, with the case id', async () => {
+    const id = await createCase();
+    const error = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    run.mockRejectedValue(new Error('the debate failed'));
+    jest
+      .spyOn(app.get(DocketService), 'saveFailure')
+      .mockRejectedValue(new Error('the database is gone'));
+
+    await app.get(CouncilQueue).enqueue(id);
+
+    await expect(becomesTrue(() => error.mock.calls.length > 0)).resolves.toBe(true);
+    expect(error.mock.calls).toStrictEqual([
+      [`Case ${id}: the database is gone`, expect.any(String)],
+    ]);
   });
 });
 
