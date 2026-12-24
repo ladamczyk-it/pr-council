@@ -2,9 +2,11 @@ import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable } from '@nestjs/common';
 import { Queue } from 'bullmq';
 
+export const councilQueueName = 'pr-council';
+
 @Injectable()
 export class CouncilQueue {
-  constructor(@InjectQueue('pr-council') private readonly queue: Queue) {}
+  constructor(@InjectQueue(councilQueueName) private readonly queue: Queue) {}
 
   async enqueue(caseId: number): Promise<void> {
     // queue.add never settles while Redis is down, whatever the client's own timeouts say.

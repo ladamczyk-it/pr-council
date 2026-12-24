@@ -36,14 +36,14 @@ type CaseFailure =
   | { status: 'RETRY_WAIT'; retryCount: number; nextRetryAt: Date; lastError: string }
   | { status: 'FAILED_PERMANENT'; lastError: string };
 
+// The statuses of a case that a run has taken and is working on.
+const takenStatuses: CaseStatus[] = ['IN_PROGRESS', 'AWAITING_JUDGE'];
+
 // A case in any other status is over, and nothing may change it.
 const runningCase = (id: number) => ({
   id,
-  status: { in: ['QUEUED', 'IN_PROGRESS', 'RETRY_WAIT', 'AWAITING_JUDGE'] satisfies CaseStatus[] },
+  status: { in: [...takenStatuses, 'QUEUED', 'RETRY_WAIT'] satisfies CaseStatus[] },
 });
-
-// The statuses of a case that a run has taken and is working on.
-const takenStatuses: CaseStatus[] = ['IN_PROGRESS', 'AWAITING_JUDGE'];
 
 const statusBefore = (role: RoleType): CaseStatus =>
   role === 'JUDGE' ? 'AWAITING_JUDGE' : 'IN_PROGRESS';

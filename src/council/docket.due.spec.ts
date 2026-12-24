@@ -1,4 +1,5 @@
 import { fakeCouncil, type FakeCouncil } from '../../test/helpers/fakeCouncil.js';
+import { minutesAgo, secondsFromNow } from '../../test/helpers/time.js';
 
 let council: FakeCouncil;
 
@@ -9,8 +10,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await council.close();
 });
-
-const secondsFromNow = (seconds: number) => new Date(Date.now() + seconds * 1000);
 
 // The database is shared, so only this spec's cases are looked at.
 const dueAmong = async (ids: number[]) =>
@@ -32,7 +31,6 @@ describe('DocketService.dueCaseIds', () => {
   });
 });
 
-const minutesAgo = (minutes: number, seconds = 0) => secondsFromNow(-(minutes * 60 + seconds));
 const running = ['IN_PROGRESS', 'AWAITING_JUDGE'] as const;
 
 describe('DocketService.dueCaseIds on a case somebody has taken', () => {

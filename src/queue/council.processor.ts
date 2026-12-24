@@ -7,9 +7,11 @@ import { CouncilConfig } from '#src/config/council-config.dto.js';
 import { DocketService } from '#src/council/docket.service.js';
 import { OrchestratorService } from '#src/council/orchestrator.service.js';
 
+import { councilQueueName } from './council-queue.js';
+
 import type { Job } from 'bullmq';
 
-@Processor('pr-council', { concurrency: 1 })
+@Processor(councilQueueName, { concurrency: 1 })
 export class CouncilProcessor extends WorkerHost implements OnModuleDestroy {
   private readonly logger = new Logger(CouncilProcessor.name);
   private isStopping = false;

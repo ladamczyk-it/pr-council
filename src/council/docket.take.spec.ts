@@ -2,6 +2,7 @@ import { DocketService } from '#src/council/docket.service.js';
 import { PrismaService } from '#src/prisma/prisma.service.js';
 
 import { fakeCouncil, type FakeCouncil } from '../../test/helpers/fakeCouncil.js';
+import { minutesAgo, secondsFromNow } from '../../test/helpers/time.js';
 
 let council: FakeCouncil;
 
@@ -30,9 +31,6 @@ describe('DocketService.takeCase', () => {
   });
 });
 
-const minutesAgo = (minutes: number, seconds: number) =>
-  new Date(Date.now() - (minutes * 60 + seconds) * 1000);
-
 describe('DocketService.takeCase before the judge', () => {
   it.each(['RETRY_WAIT', 'AWAITING_JUDGE'] as const)(
     'takes a %s case as AWAITING_JUDGE',
@@ -51,8 +49,6 @@ describe('DocketService.takeCase before the judge', () => {
     }
   );
 });
-
-const secondsFromNow = (seconds: number) => new Date(Date.now() + seconds * 1000);
 
 describe('DocketService.takeCase on a case waiting for a retry', () => {
   it('takes a case whose retry is due and keeps its retry count', async () => {

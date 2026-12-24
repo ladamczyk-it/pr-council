@@ -37,7 +37,7 @@ afterEach(async () => {
   jest.restoreAllMocks();
 });
 
-const process = (caseId: number) => processor.process({ data: { caseId } } as Job);
+const processCase = (caseId: number) => processor.process({ data: { caseId } } as Job);
 
 describe('a case that is taken', () => {
   it('is run once with its id, and a resolving run leaves the row as the run left it', async () => {
@@ -48,7 +48,7 @@ describe('a case that is taken', () => {
       left = await council.docket.load(caseId);
     });
 
-    await expect(process(id)).resolves.toBeUndefined();
+    await expect(processCase(id)).resolves.toBeUndefined();
 
     expect(run.mock.calls).toStrictEqual([[id]]);
     await expect(council.docket.load(id)).resolves.toStrictEqual(left);
@@ -59,7 +59,7 @@ describe('a case that is not run', () => {
   it('cannot be taken, and process resolves', async () => {
     const id = await council.createCase({ status: 'SUPERSEDED' });
 
-    await expect(process(id)).resolves.toBeUndefined();
+    await expect(processCase(id)).resolves.toBeUndefined();
 
     expect(run).not.toHaveBeenCalled();
   });
@@ -75,7 +75,7 @@ describe('a stale case at the retry limit', () => {
       lockedAt: minutesFromNow(-11),
     });
 
-    await expect(process(id)).resolves.toBeUndefined();
+    await expect(processCase(id)).resolves.toBeUndefined();
 
     expect(run).not.toHaveBeenCalled();
     expect(logged.error.mock.calls).toStrictEqual([[expect.stringContaining(`Case ${id} `)]]);
@@ -97,7 +97,7 @@ describe('a run that rejects with a RetryableError', () => {
     const id = await council.createCase({ retryCount });
     run.mockRejectedValue(new RetryableError('the CLI is busy'));
 
-    await expect(process(id)).resolves.toBeUndefined();
+    await expect(processCase(id)).resolves.toBeUndefined();
 
     const loaded = await council.docket.load(id);
     expect(loaded).toMatchObject({
@@ -119,7 +119,7 @@ describe('a RetryableError that names a time', () => {
       new RetryableError('the limit resets later', { retryAt: minutesFromNow(ahead) })
     );
 
-    await process(id);
+    await processCase(id);
 
     const loaded = await council.docket.load(id);
     expect(loaded).toMatchObject({ status: 'RETRY_WAIT', retryCount: 1 });
@@ -135,7 +135,7 @@ describe('a RetryableError near the retry limit', () => {
     const id = await council.createCase({ retryCount, lastError: 'an earlier error' });
     run.mockRejectedValue(new RetryableError('still busy'));
 
-    await process(id);
+    await processCase(id);
 
     await expect(council.docket.load(id)).resolves.toMatchObject({
       status,
@@ -158,7 +158,7 @@ describe('a database error', () => {
       })
     );
 
-    await process(id);
+    await processCase(id);
 
     await expect(council.docket.load(id)).resolves.toMatchObject({ status });
   });
@@ -177,7 +177,7 @@ describe('an error that is not retried', () => {
     const id = await council.createCase();
     run.mockRejectedValue(thrown);
 
-    await expect(process(id)).resolves.toBeUndefined();
+    await expect(processCase(id)).resolves.toBeUndefined();
 
     await expect(council.docket.load(id)).resolves.toMatchObject({
       status: 'FAILED_PERMANENT',
@@ -195,7 +195,7 @@ describe('a run that supersedes the case and then rejects', () => {
       throw new Error('the branch moved');
     });
 
-    await expect(process(id)).resolves.toBeUndefined();
+    await expect(processCase(id)).resolves.toBeUndefined();
 
     await expect(council.docket.load(id)).resolves.toMatchObject({
       status: 'SUPERSEDED',
@@ -211,7 +211,7 @@ describe('a recorded failure', () => {
     const id = await council.createCase();
     run.mockRejectedValue(new RetryableError('the CLI is busy'));
 
-    await process(id);
+    await processCase(id);
 
     expect(logged.warn.mock.calls).toStrictEqual([
       [expect.stringContaining(`Case ${id} will be retried: the CLI is busy`)],
@@ -224,7 +224,7 @@ describe('a recorded failure', () => {
     const failure = new Error('not a git repository');
     run.mockRejectedValue(failure);
 
-    await process(id);
+    await processCase(id);
 
     expect(logged.error.mock.calls).toStrictEqual([
       [expect.stringContaining(`Case ${id} failed: not a git repository`), failure.stack],
@@ -239,7 +239,7 @@ describe('a docket that cannot record the failure', () => {
     run.mockRejectedValue(new Error('the debate failed'));
     jest.spyOn(council.docket, 'saveFailure').mockRejectedValue(lost);
 
-    await expect(process(id)).rejects.toBe(lost);
+    await expect(processCase(id)).rejects.toBe(lost);
     processor.onFailed({ data: { caseId: id } } as Job, lost);
 
     expect(logged.error.mock.calls).toStrictEqual([
@@ -258,7 +258,7 @@ describe('a run that rejects after the service began to stop', () => {
       throw new Error('the database is closed');
     });
 
-    await expect(process(id)).resolves.toBeUndefined();
+    await expect(processCase(id)).resolves.toBeUndefined();
 
     expect(logged.warn.mock.calls).toStrictEqual([
       [expect.stringMatching(new RegExp(`Case ${id} .*the database is closed`))],

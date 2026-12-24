@@ -6,6 +6,8 @@ import { CouncilConfig } from '#src/config/council-config.dto.js';
 import { DocketService } from '#src/council/docket.service.js';
 import { CouncilQueue } from '#src/queue/council-queue.js';
 
+const messageOf = (thrown: unknown) => (thrown instanceof Error ? thrown.message : String(thrown));
+
 @Injectable()
 export class RetrySweeperService implements OnApplicationBootstrap {
   private readonly logger = new Logger(RetrySweeperService.name);
@@ -24,8 +26,7 @@ export class RetrySweeperService implements OnApplicationBootstrap {
       onTick: () => this.sweep(),
       start: true,
       errorHandler: (thrown) => {
-        const reason = thrown instanceof Error ? thrown.message : String(thrown);
-        this.logger.error(`The sweep failed: ${reason}`);
+        this.logger.error(`The sweep failed: ${messageOf(thrown)}`);
       },
     });
     this.schedulerRegistry.addCronJob('retry-sweeper', job);
@@ -37,8 +38,7 @@ export class RetrySweeperService implements OnApplicationBootstrap {
         await this.queue.enqueue(caseId);
       } catch (thrown) {
         // With Redis down each enqueue takes 5 seconds to fail, so the rest wait for the next sweep.
-        const reason = thrown instanceof Error ? thrown.message : String(thrown);
-        this.logger.error(`Case ${caseId} could not be enqueued: ${reason}`);
+        this.logger.error(`Case ${caseId} could not be enqueued: ${messageOf(thrown)}`);
         return;
       }
     }

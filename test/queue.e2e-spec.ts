@@ -81,8 +81,11 @@ const createCase = async (overrides: Partial<Prisma.CaseCreateInput> = {}) => {
 };
 
 /** Whether `condition` came true before the limit. */
-const becomesTrue = async (condition: () => boolean | Promise<boolean>, limitMs = 3000) => {
-  const deadline = Date.now() + limitMs;
+const becomesTrue = async (
+  condition: () => boolean | Promise<boolean>,
+  limitInMilliseconds = 3000
+) => {
+  const deadline = Date.now() + limitInMilliseconds;
 
   while (!(await condition()) && Date.now() < deadline) {
     await sleep(10);
