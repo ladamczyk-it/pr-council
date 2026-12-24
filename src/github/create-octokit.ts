@@ -21,16 +21,6 @@ const fetchWithTimeout = (url: string, init: RequestInit): Promise<Response> =>
   globalThis.fetch(url, { ...init, signal: AbortSignal.timeout(30_000) });
 
 export const createOctokit = (env: NodeJS.ProcessEnv): Octokit => {
-  const request = { fetch: fetchWithTimeout };
-
-  if (env.GITHUB_TOKEN) {
-    if (!/^[!-~]+$/.test(env.GITHUB_TOKEN)) {
-      throw new Error('GITHUB_TOKEN must be printable ASCII without whitespace');
-    }
-
-    return new Octokit({ auth: env.GITHUB_TOKEN, request });
-  }
-
   const {
     GITHUB_APP_ID: appId,
     GITHUB_APP_PRIVATE_KEY: privateKey = '',
@@ -38,12 +28,8 @@ export const createOctokit = (env: NodeJS.ProcessEnv): Octokit => {
   } = env;
   const missing = appVariables.filter((name) => !env[name]);
 
-  if (missing.length === appVariables.length) {
-    throw new Error(`Set GITHUB_TOKEN, or all of ${appVariables.join(', ')}`);
-  }
-
   if (missing.length > 0) {
-    throw new Error(`Missing ${missing.join(', ')}`);
+    throw new Error(`Missing ${missing.join(', ')}: the council logs in as a GitHub App`);
   }
 
   if (!isPrivateKey(privateKey)) {
@@ -56,7 +42,7 @@ export const createOctokit = (env: NodeJS.ProcessEnv): Octokit => {
 
   return new Octokit({
     authStrategy: createAppAuth,
-    request,
+    request: { fetch: fetchWithTimeout },
     auth: {
       appId,
       privateKey,

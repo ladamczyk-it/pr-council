@@ -2,7 +2,7 @@
 
 ## Project
 
-PR Council reviews GitHub pull requests with a debate between AI roles (prosecutor, attorney, judge). It runs the Claude Code and Antigravity CLIs on the user's subscriptions. NestJS 12, Prisma 7 on SQLite, BullMQ on Redis.
+PR Council reviews GitHub pull requests with a debate between AI roles (prosecutor, attorney, judge). It runs the Claude Code and Antigravity CLIs on the user's subscriptions. NestJS 12, Prisma 7 on SQLite. The `Case` table is the queue; `CouncilQueue` runs due cases in-process, one at a time.
 
 - `plans/specification.md`, extended by `plans/specification-v0.2.0.md` (local, not in git): what to build.
 - `plans/index.md` (local, not in git): build order, and decisions that override the specification. Read it first.
@@ -11,9 +11,8 @@ PR Council reviews GitHub pull requests with a debate between AI roles (prosecut
 
 ```bash
 nvm use                 # Node 24, see .nvmrc
-npm run dev             # Redis in Docker, migrations, nest watch on :3000 (needs .env with the host values)
-# Both test commands need Redis on port 6380; `npm test` starts it, `test:run` does not.
-npm test                # starts Redis, generates the client, recreates var/test.db, runs jest
+npm run dev             # migrations, nest watch on :3000 (needs .env with the host values)
+npm test                # generates the client, recreates var/test.db, runs jest
 npm run test:run -- src/common/validate-dto.spec.ts   # one spec; var/test.db must exist
 npm run typecheck
 npm run qoq:check       # oxlint, oxfmt, knip, jscpd, justify-disable

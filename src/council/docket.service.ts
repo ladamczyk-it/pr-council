@@ -157,7 +157,7 @@ export class DocketService {
         OR: [
           { status: 'RETRY_WAIT', nextRetryAt: { lte: now } },
           { status: { in: takenStatuses }, lockedAt: { lt: staleBefore } },
-          { status: 'QUEUED', updatedAt: { lt: staleBefore } },
+          { status: 'QUEUED' },
         ],
       },
       select: { id: true },

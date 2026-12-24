@@ -1,6 +1,5 @@
 import { jest } from '@jest/globals';
 import { Logger } from '@nestjs/common';
-import { generateKeyPairSync } from 'node:crypto';
 
 import { RetryableError } from '#src/common/retryable-error.js';
 
@@ -8,14 +7,14 @@ import { createOctokit } from './create-octokit.js';
 import { GitHubError } from './github-error.js';
 import { GitHubService } from './github.service.js';
 
-import { fakeGitHub } from '../../test/helpers/fakeGitHub.js';
+import { appEnv, fakeGitHub } from '../../test/helpers/fakeGitHub.js';
 
 let github: ReturnType<typeof fakeGitHub>;
 let service: GitHubService;
 
 beforeEach(() => {
   github = fakeGitHub();
-  service = new GitHubService(createOctokit({ GITHUB_TOKEN: 'test-token' }));
+  service = new GitHubService(createOctokit(appEnv));
 });
 
 afterEach(() => {
@@ -106,35 +105,14 @@ describe('an unprocessable mutation', () => {
   });
 });
 
-describe('getToken with a personal token', () => {
-  it('returns it without a request', async () => {
-    await expect(service.getToken()).resolves.toBe('test-token');
-
-    expect(github.requests).toHaveLength(0);
-  });
-});
-
-const { privateKey } = generateKeyPairSync('rsa', {
-  modulusLength: 2048,
-  publicKeyEncoding: { type: 'spki', format: 'pem' },
-  privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
-});
-
-const appEnv = {
-  GITHUB_APP_ID: '123',
-  GITHUB_APP_PRIVATE_KEY: privateKey,
-  GITHUB_APP_INSTALLATION_ID: '456',
-};
-
-describe('getToken with App credentials', () => {
+describe('getToken', () => {
   it('asks for a new token on every call', async () => {
-    service = new GitHubService(createOctokit(appEnv));
     await service.getToken();
 
     await expect(service.getToken()).resolves.toBe('ghs_2');
 
     const tokenRequest = { method: 'POST', path: '/app/installations/456/access_tokens' };
-    expect(github.requests).toMatchObject([tokenRequest, tokenRequest]);
+    expect(github.tokenRequests).toMatchObject([tokenRequest, tokenRequest]);
   });
 });
 
@@ -146,7 +124,6 @@ describe('a success answer without the expected field', () => {
   });
 
   it('asks for a retry from getToken', async () => {
-    service = new GitHubService(createOctokit(appEnv));
     github.tokenAnswers.push(new Response('', { status: 201 }));
 
     await expect(service.getToken()).rejects.toThrow(RetryableError);
@@ -155,7 +132,6 @@ describe('a success answer without the expected field', () => {
 
 describe('getToken refused', () => {
   it('throws the sorted error', async () => {
-    service = new GitHubService(createOctokit(appEnv));
     github.tokenAnswers.push(new Response('{}', { status: 500 }));
 
     await expect(service.getToken()).rejects.toThrow(RetryableError);

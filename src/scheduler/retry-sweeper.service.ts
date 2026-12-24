@@ -25,6 +25,8 @@ export class RetrySweeperService implements OnApplicationBootstrap {
       cronTime: this.config.retry.poll_cron,
       onTick: () => this.sweep(),
       start: true,
+      // The queue is in memory, so a restart empties it.
+      runOnInit: true,
       errorHandler: (thrown) => {
         this.logger.error(`The sweep failed: ${messageOf(thrown)}`);
       },
@@ -34,13 +36,7 @@ export class RetrySweeperService implements OnApplicationBootstrap {
 
   async sweep(): Promise<void> {
     for (const caseId of await this.docket.dueCaseIds()) {
-      try {
-        await this.queue.enqueue(caseId);
-      } catch (thrown) {
-        // With Redis down each enqueue takes 5 seconds to fail, so the rest wait for the next sweep.
-        this.logger.error(`Case ${caseId} could not be enqueued: ${messageOf(thrown)}`);
-        return;
-      }
+      this.queue.enqueue(caseId);
     }
   }
 }

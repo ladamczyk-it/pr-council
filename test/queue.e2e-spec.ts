@@ -1,15 +1,13 @@
-import { strictEqual } from 'node:assert';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { jest } from '@jest/globals';
 import { Logger } from '@nestjs/common';
 import { SchedulerRegistry } from '@nestjs/schedule';
-import { Queue } from 'bullmq';
 
 import { DocketService } from '#src/council/docket.service.js';
 import { OrchestratorService } from '#src/council/orchestrator.service.js';
 import { PrismaService } from '#src/prisma/prisma.service.js';
-import { CouncilQueue, councilQueueName } from '#src/queue/council-queue.js';
+import { CouncilQueue } from '#src/queue/council-queue.js';
 import { RetrySweeperService } from '#src/scheduler/retry-sweeper.service.js';
 
 import { getApp } from './helpers/getApp.js';
@@ -22,23 +20,12 @@ let app: INestApplication;
 let closing: Promise<void> | undefined;
 // Reads and cleans up after `app.close()`, when the app's own connection is gone.
 let database: PrismaService;
-let queue: Queue;
 const releases: (() => void)[] = [];
 let run: jest.SpiedFunction<OrchestratorService['run']>;
 const createdIds: number[] = [];
 
-beforeAll(async () => {
-  // Guards the development queue against this spec's `obliterate`.
-  strictEqual(process.env.REDIS_DB, '1');
+beforeAll(() => {
   database = new PrismaService();
-  queue = new Queue(councilQueueName, {
-    connection: {
-      host: process.env.REDIS_HOST,
-      port: Number(process.env.REDIS_PORT),
-      db: Number(process.env.REDIS_DB),
-    },
-  });
-  await queue.obliterate({ force: true });
 });
 
 beforeEach(async () => {
@@ -53,14 +40,11 @@ afterEach(async () => {
   // A run still held would keep a failing test's app from closing.
   releases.splice(0).forEach((release) => release());
   await (closing ?? app.close());
-  // A job dropped by a stop stays active, and would swallow a later enqueue of the same case id.
-  await queue.obliterate({ force: true });
   await database.case.deleteMany({ where: { id: { in: createdIds } } });
   jest.restoreAllMocks();
 });
 
 afterAll(async () => {
-  await queue.close();
   await database.$disconnect();
 });
 
@@ -107,7 +91,7 @@ describe('an enqueued case', () => {
   it('is run by the app with its id, and is in progress and locked', async () => {
     const id = await createCase();
 
-    await app.get(CouncilQueue).enqueue(id);
+    app.get(CouncilQueue).enqueue(id);
 
     await expect(becomesTrue(() => isRun(id))).resolves.toBe(true);
     await expect(app.get(PrismaService).case.findUnique({ where: { id } })).resolves.toMatchObject({
@@ -137,8 +121,8 @@ describe('two enqueued cases', () => {
     const second = await createCase();
     const held = holdRun(first);
 
-    await app.get(CouncilQueue).enqueue(first);
-    await app.get(CouncilQueue).enqueue(second);
+    app.get(CouncilQueue).enqueue(first);
+    app.get(CouncilQueue).enqueue(second);
 
     await expect(becomesTrue(() => isRun(first))).resolves.toBe(true);
     await expect(becomesTrue(() => isRun(second), 500)).resolves.toBe(false);
@@ -153,7 +137,7 @@ describe('stopping the app during a run that never ends', () => {
   it('does not wait for the run, and leaves the row as it was', async () => {
     const id = await createCase();
     holdRun(id);
-    await app.get(CouncilQueue).enqueue(id);
+    app.get(CouncilQueue).enqueue(id);
     await expect(becomesTrue(() => isRun(id))).resolves.toBe(true);
     const { status, retryCount, lockedAt } = await rowOf(id);
 
@@ -179,7 +163,7 @@ describe('a run that rejects once the app is stopping', () => {
   it('records no failure', async () => {
     const id = await createCase();
     const held = holdRun(id);
-    await app.get(CouncilQueue).enqueue(id);
+    app.get(CouncilQueue).enqueue(id);
     await expect(becomesTrue(() => isRun(id))).resolves.toBe(true);
 
     closing = app.close();
@@ -193,7 +177,7 @@ describe('a run that rejects once the app is stopping', () => {
 });
 
 describe('a failure that cannot be saved', () => {
-  it('is logged by the failed handler of the worker, with the case id', async () => {
+  it('is logged by the queue, with the case id', async () => {
     const id = await createCase();
     const error = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     run.mockRejectedValue(new Error('the debate failed'));
@@ -201,7 +185,7 @@ describe('a failure that cannot be saved', () => {
       .spyOn(app.get(DocketService), 'saveFailure')
       .mockRejectedValue(new Error('the database is gone'));
 
-    await app.get(CouncilQueue).enqueue(id);
+    app.get(CouncilQueue).enqueue(id);
 
     await expect(becomesTrue(() => error.mock.calls.length > 0)).resolves.toBe(true);
     expect(error.mock.calls).toStrictEqual([
@@ -243,11 +227,24 @@ describe('a sweep over a crashed case', () => {
 
 describe('a sweep over a queued case that lost its job', () => {
   it('runs it, counting no retry', async () => {
-    const id = await createCase({ updatedAt: minutesAgo(11) });
+    const id = await createCase();
 
     await app.get(RetrySweeperService).sweep();
 
     await expect(becomesTrue(() => isRun(id))).resolves.toBe(true);
     await expect(rowOf(id)).resolves.toMatchObject({ retryCount: 0 });
+  });
+});
+
+describe('a queued case left over from before a restart', () => {
+  it('is run by the new app without an enqueue or an explicit sweep', async () => {
+    const id = await createCase();
+    await app.close();
+
+    app = await getApp();
+
+    await expect(becomesTrue(async () => (await rowOf(id)).status === 'IN_PROGRESS')).resolves.toBe(
+      true
+    );
   });
 });

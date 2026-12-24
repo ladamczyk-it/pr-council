@@ -1,4 +1,3 @@
-import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { ScheduleModule } from '@nestjs/schedule';
@@ -19,16 +18,6 @@ import { WebhookModule } from './webhook/webhook.module.js';
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
     ScheduleModule.forRoot(),
-    // A factory, because .env is only loaded once ConfigModule.forRoot() above has run.
-    BullModule.forRootAsync({
-      useFactory: () => ({
-        connection: {
-          host: process.env.REDIS_HOST ?? '127.0.0.1',
-          port: Number(process.env.REDIS_PORT ?? 6379),
-          db: Number(process.env.REDIS_DB ?? 0),
-        },
-      }),
-    }),
     PrismaModule,
     CouncilConfigModule,
     AdaptersModule,

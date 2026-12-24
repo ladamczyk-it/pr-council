@@ -1,21 +1,9 @@
 services:
-  redis:
-    image: redis:7-alpine
-    command: redis-server --appendonly yes
-    restart: unless-stopped
-    # For npm run dev on the host. 6379 is usually taken by another project.
-    ports:
-      - 127.0.0.1:6380:6379
-    volumes:
-      - redis-data:/data
-
   pr-council:
     build: .
     restart: unless-stopped
     init: true
     env_file: .env
-    depends_on:
-      - redis
     ports:
       - 127.0.0.1:3000:3000
     volumes:
@@ -50,6 +38,3 @@ services:
       - /home/node/.gemini/antigravity-cli/mcp:uid=1000,gid=1000,mode=700
       - /home/node/.gemini/antigravity-cli/plugin_data:uid=1000,gid=1000,mode=700
       - /home/node/.gemini/antigravity-cli/knowledge:uid=1000,gid=1000,mode=700
-
-volumes:
-  redis-data:
