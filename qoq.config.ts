@@ -8,7 +8,7 @@ export default {
     entry: ['src/main.ts', 'src/adapters/repo-mcp.ts', 'test/**/*.ts'],
     project: ['src/**/*.ts', 'test/**/*.ts'],
     ignoreBinaries: ['run'],
-    ignoreDependencies: ['@prisma/client'],
+    ignoreDependencies: ['@prisma/client', 'ioredis'],
   },
   lint: {
     engine: 'oxlint',

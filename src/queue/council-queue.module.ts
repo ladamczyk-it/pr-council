@@ -1,5 +1,11 @@
+import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 
-// Filled in by plans/05-queue-and-sweeper.prompt.md
-@Module({})
+import { CouncilQueue } from './council-queue.js';
+
+@Module({
+  imports: [BullModule.registerQueue({ name: 'pr-council' })],
+  providers: [CouncilQueue],
+  exports: [CouncilQueue],
+})
 export class CouncilQueueModule {}
