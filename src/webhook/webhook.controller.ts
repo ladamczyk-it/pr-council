@@ -1,25 +1,46 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Headers,
   HttpCode,
-  NotImplementedException,
+  Logger,
   Post,
+  ServiceUnavailableException,
   UseGuards,
 } from '@nestjs/common';
 
+import { DocketService } from '#src/council/docket.service.js';
+import { GitHubService } from '#src/github/github.service.js';
+import { CouncilQueue } from '#src/queue/council-queue.js';
+
 import { GitHubSignatureGuard } from './github-signature.guard.js';
+import { readPullRequestEvent } from './pull-request-event.dto.js';
+import { parseTargetEvents } from './target-events.js';
 
 @Controller('webhooks/github')
 export class WebhookController {
+  private readonly logger = new Logger(WebhookController.name);
+
+  private readonly targetEvents: Set<string>;
+
+  constructor(
+    private readonly docket: DocketService,
+    private readonly github: GitHubService,
+    private readonly queue: CouncilQueue
+  ) {
+    // Read here: at module top level, .env may not be loaded yet.
+    this.targetEvents = parseTargetEvents(process.env.TARGET_EVENTS);
+  }
+
   @Post()
   @HttpCode(202)
   @UseGuards(GitHubSignatureGuard)
   // Unknown, because the global pipe would refuse the many properties GitHub sends to a DTO.
-  handle(
+  async handle(
     @Body() body: unknown,
     @Headers('x-github-event') event: string | undefined
-  ): { ignored: string } {
+  ): Promise<{ caseId: number } | { ignored: string }> {
     const installationId = (body as { installation?: { id?: unknown } | null } | undefined)
       ?.installation?.id;
 
@@ -32,7 +53,62 @@ export class WebhookController {
       return { ignored: 'only pull_request events start a case' };
     }
 
-    // Ticket 1.5 opens the case here.
-    throw new NotImplementedException();
+    const pullRequest = await readPullRequestEvent(body).catch((error: Error) => {
+      throw new BadRequestException(error.message);
+    });
+    const { repo, prNumber, baseRef, headRef, baseSha, headSha, prTitle, prBody, prUpdatedAt } =
+      pullRequest;
+
+    const { action, isBaseChanged, isDraft, authorLogin, authorType } = pullRequest;
+
+    if (!this.targetEvents.has(action) || (action === 'edited' && !isBaseChanged)) {
+      return { ignored: 'this action does not start a case' };
+    }
+
+    if (isDraft) {
+      return { ignored: 'the pull request is a draft' };
+    }
+
+    if (authorType === 'Bot') {
+      return { ignored: 'the pull request was opened by a bot' };
+    }
+
+    if (authorLogin === null || !(await this.askForWriteAccess(repo, prNumber, authorLogin))) {
+      return { ignored: 'the author has no write access' };
+    }
+
+    // Listed one by one: Prisma refuses the fields that are not columns of a case.
+    const answer = await this.docket.openCase({
+      repo,
+      prNumber,
+      baseRef,
+      headRef,
+      baseSha,
+      headSha,
+      prTitle,
+      prBody,
+      prUpdatedAt,
+    });
+
+    if ('caseId' in answer) {
+      this.queue.enqueue(answer.caseId);
+    }
+
+    return answer;
+  }
+
+  private async askForWriteAccess(
+    repo: string,
+    prNumber: number,
+    username: string
+  ): Promise<boolean> {
+    try {
+      return await this.github.hasWriteAccess(repo, username);
+    } catch (error) {
+      this.logger.warn(`${repo}#${prNumber}: ${(error as Error).message}`);
+      throw new ServiceUnavailableException(
+        'GitHub did not say whether the author has write access'
+      );
+    }
   }
 }
