@@ -1,6 +1,6 @@
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 
 interface Behaviour {
   stdout?: string;
@@ -108,4 +108,14 @@ export const fakeCli = (binary: 'claude' | 'agy', behaviour: Behaviour = {}): Fa
     countStarts: () =>
       existsSync(startsPath) ? readFileSync(startsPath, 'utf8').split('\n').length - 1 : 0,
   };
+};
+
+/** PATH then holds only the fakes and node, so no real CLI can be found. Returns the folders to remove. */
+export const putOnlyOnPath = (clis: FakeCli[]): string[] => {
+  const nodeDirectory = mkdtempSync(join(tmpdir(), 'node-only-'));
+  symlinkSync(process.execPath, join(nodeDirectory, 'node'));
+  const directories = [nodeDirectory, ...clis.map((cli) => cli.directory)];
+  process.env.PATH = directories.join(delimiter);
+
+  return directories;
 };

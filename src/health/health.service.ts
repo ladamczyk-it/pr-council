@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 
 import { checkCliStarts } from '#src/adapters/run-cli.js';
+import { messageOf } from '#src/common/message-of.js';
 import { CouncilConfig, type RoleConfig } from '#src/config/council-config.dto.js';
 import { PrismaService } from '#src/prisma/prisma.service.js';
 
@@ -8,7 +9,8 @@ type CheckResult = 'ok' | 'failed';
 type Engine = RoleConfig['engine'];
 type CliResults = Partial<Record<Engine, CheckResult>>;
 
-const messageOf = (thrown: unknown) => (thrown instanceof Error ? thrown.message : String(thrown));
+const cliResultsLifetimeInMilliseconds = 60_000;
+const databaseTimeoutInMilliseconds = 5000;
 
 export interface HealthReport {
   /** 'ok' only when every check is 'ok'. */
@@ -35,7 +37,10 @@ export class HealthService {
   }
 
   private rememberedClis(): Promise<CliResults> {
-    if (!this.cliCheck || Date.now() - this.cliCheck.startedAt >= 60_000) {
+    if (
+      !this.cliCheck ||
+      Date.now() - this.cliCheck.startedAt >= cliResultsLifetimeInMilliseconds
+    ) {
       this.cliCheck = { startedAt: Date.now(), results: this.checkClis() };
     }
 
@@ -46,7 +51,10 @@ export class HealthService {
     let timer: NodeJS.Timeout | undefined;
     // Covers a promise that never settles; a query that blocks the process also blocks the timer.
     const deadline = new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(() => reject(new Error('did not answer within 5 s')), 5000);
+      timer = setTimeout(
+        () => reject(new Error('did not answer within 5 s')),
+        databaseTimeoutInMilliseconds
+      );
     });
 
     try {

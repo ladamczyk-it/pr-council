@@ -1,6 +1,4 @@
-import { rmSync, symlinkSync, mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { rmSync } from 'node:fs';
 
 import { Logger } from '@nestjs/common';
 import { jest } from '@jest/globals';
@@ -8,7 +6,7 @@ import { jest } from '@jest/globals';
 import type { CouncilConfig } from '#src/config/council-config.dto.js';
 import type { PrismaService } from '#src/prisma/prisma.service.js';
 
-import { fakeCli, type FakeCli } from '../../test/helpers/fakeCli.js';
+import { fakeCli, putOnlyOnPath, type FakeCli } from '../../test/helpers/fakeCli.js';
 
 import { HealthService } from './health.service.js';
 
@@ -19,18 +17,14 @@ const originalEnv = process.env;
 let directories: string[];
 let queryRaw: jest.Mock<() => Promise<unknown>>;
 
-// PATH holds only the fakes and node, so no real CLI can be found.
 const installClis = (behaviours: Partial<Record<Engine, Behaviour>>) => {
-  const nodeDirectory = mkdtempSync(join(tmpdir(), 'node-only-'));
-  symlinkSync(process.execPath, join(nodeDirectory, 'node'));
   const clis = Object.fromEntries(
     Object.entries(behaviours).map(([binary, behaviour]) => [
       binary,
       fakeCli(binary as Engine, behaviour),
     ])
   ) as Record<Engine, FakeCli>;
-  directories = [nodeDirectory, ...Object.values<FakeCli>(clis).map((cli) => cli.directory)];
-  process.env.PATH = directories.join(delimiter);
+  directories = putOnlyOnPath(Object.values<FakeCli>(clis));
 
   return clis;
 };

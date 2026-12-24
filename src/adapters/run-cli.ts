@@ -24,6 +24,7 @@ interface Execution {
 
 const stdoutByteLimit = 10 * 1024 * 1024;
 const stderrCharacterLimit = 100_000;
+const versionCheckTimeoutInMilliseconds = 5000;
 
 // Node reports a NUL byte in an argument as ERR_INVALID_ARG_VALUE.
 const permanentStartErrorCodes = ['ENOENT', 'EACCES', 'E2BIG', 'ERR_INVALID_ARG_VALUE'];
@@ -131,7 +132,7 @@ export const checkCliStarts = (binary: Command['binary']): Promise<void> =>
     const deadline = setTimeout(() => {
       fail('did not finish within 5 s');
       stopGroup();
-    }, 5000);
+    }, versionCheckTimeoutInMilliseconds);
 
     // Not 'close': a child that left the process group can hold the pipes open.
     child.on('exit', (exitCode, signal) => {

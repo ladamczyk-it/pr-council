@@ -11,6 +11,7 @@ import {
 } from 'class-validator';
 
 import { repoPattern, shaPattern } from '#src/common/github-patterns.js';
+import { maxInt32 } from '#src/common/max-int32.js';
 import { parseAndValidate } from '#src/common/validate-dto.js';
 
 // Both author fields are null when the user is, and only then.
@@ -41,7 +42,7 @@ export class PullRequestEventDto {
 
   @IsInt()
   @Min(1)
-  @Max(2147483647)
+  @Max(maxInt32)
   prNumber: number;
 
   @IsString()

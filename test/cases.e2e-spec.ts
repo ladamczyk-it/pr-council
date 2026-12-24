@@ -11,7 +11,7 @@ import type { Prisma } from '#generated/prisma/client.js';
 // Its own repository and prefix of others, so that only the cases of this spec are deleted.
 const repo = 'acme/cases';
 const createdAt = new Date('2026-01-02T03:04:05.000Z');
-const at = '2026-01-02T03:04:05.000Z';
+const serialisedCreatedAt = '2026-01-02T03:04:05.000Z';
 
 let app: INestApplication;
 let database: PrismaService;
@@ -85,14 +85,14 @@ describe('GET /cases/:id', () => {
       githubRootCommentId: null,
       githubThreadId: null,
       isThreadResolved: false,
-      createdAt: at,
-      updatedAt: at,
+      createdAt: serialisedCreatedAt,
+      updatedAt: serialisedCreatedAt,
     });
     const eventBody = (turn: number) => ({
       ...event(turn),
       id: expect.any(Number),
       caseId: id,
-      createdAt: at,
+      createdAt: serialisedCreatedAt,
     });
 
     const response = await get(id);
@@ -117,8 +117,8 @@ describe('GET /cases/:id', () => {
       lastError: null,
       lockedAt: null,
       githubReviewId: null,
-      createdAt: at,
-      updatedAt: at,
+      createdAt: serialisedCreatedAt,
+      updatedAt: serialisedCreatedAt,
       resolvedAt: null,
       prUpdatedAt: null,
       claims: [claimBody('C2'), claimBody('C1')],
