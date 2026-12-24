@@ -2,6 +2,7 @@ import { strictEqual } from 'node:assert';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { jest } from '@jest/globals';
+import { SchedulerRegistry } from '@nestjs/schedule';
 import { Queue } from 'bullmq';
 
 import { OrchestratorService } from '#src/council/orchestrator.service.js';
@@ -40,6 +41,8 @@ beforeAll(async () => {
 beforeEach(async () => {
   closing = undefined;
   app = await getApp();
+  // A minute tick would otherwise stand in for the explicit `sweep()` of a test.
+  await app.get(SchedulerRegistry).getCronJob('retry-sweeper').stop();
   run = jest.spyOn(app.get(OrchestratorService), 'run');
 });
 
@@ -87,6 +90,12 @@ const becomesTrue = async (condition: () => boolean | Promise<boolean>, limitMs 
 };
 
 const isRun = (caseId: number) => run.mock.calls.some(([ran]) => ran === caseId);
+
+describe('the app under this spec', () => {
+  it('has no live retry sweeper, so only an explicit sweep enqueues', () => {
+    expect(app.get(SchedulerRegistry).getCronJob('retry-sweeper').isActive).toBe(false);
+  });
+});
 
 describe('an enqueued case', () => {
   it('is run by the app with its id, and is in progress and locked', async () => {

@@ -1,14 +1,18 @@
 import { jest } from '@jest/globals';
 import { getSharedConfigToken } from '@nestjs/bullmq';
+import { Test } from '@nestjs/testing';
 import { Octokit } from '@octokit/rest';
 
+import { AppModule } from '#src/app.module.js';
 import { CouncilConfig } from '#src/config/council-config.dto.js';
 import { OrchestratorService } from '#src/council/orchestrator.service.js';
 import { PrismaService } from '#src/prisma/prisma.service.js';
+import { CouncilProcessor } from '#src/queue/council.processor.js';
 
 import { getApp } from './helpers/getApp.js';
 
 import type { INestApplication } from '@nestjs/common';
+import type { TestingModule } from '@nestjs/testing';
 
 describe('application', () => {
   let app: INestApplication;
@@ -77,17 +81,25 @@ describe('application', () => {
   it('uses Redis database 0 when REDIS_DB is not set', async () => {
     const testDatabase = process.env.REDIS_DB;
     delete process.env.REDIS_DB;
-    let secondApp: INestApplication | undefined;
+    let moduleRef: TestingModule | undefined;
+    // This hook closes the worker, and closing a module that has none would log an error.
+    const destroy = jest
+      .spyOn(CouncilProcessor.prototype, 'onModuleDestroy')
+      .mockResolvedValue(undefined);
 
     try {
-      secondApp = await getApp();
+      // Never initialised, so no worker or sweeper runs on database 0, which `npm run dev` uses.
+      moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
 
-      expect(secondApp.get(getSharedConfigToken(), { strict: false }).connection).toMatchObject({
+      expect(moduleRef.get(getSharedConfigToken(), { strict: false }).connection).toMatchObject({
         db: 0,
       });
+      const processor = moduleRef.get(CouncilProcessor);
+      expect(() => processor.worker).toThrow('"Worker" has not yet been initialized');
     } finally {
       process.env.REDIS_DB = testDatabase;
-      await secondApp?.close();
+      await moduleRef?.close();
+      destroy.mockRestore();
     }
   });
 
