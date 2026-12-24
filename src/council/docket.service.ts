@@ -185,6 +185,25 @@ export class DocketService {
     });
   }
 
+  listCases({
+    repo,
+    status,
+    limit,
+    before,
+  }: {
+    repo?: string;
+    status?: CaseStatus;
+    limit: number;
+    before?: number;
+  }): Promise<Omit<Case, 'prBody'>[]> {
+    return this.prisma.case.findMany({
+      where: { repo, status, id: { lt: before } },
+      omit: { prBody: true },
+      orderBy: { id: 'desc' },
+      take: limit,
+    });
+  }
+
   async renewLock(caseId: number, nextRole: RoleType): Promise<boolean> {
     const { count } = await this.prisma.case.updateMany({
       where: runningCase(caseId),

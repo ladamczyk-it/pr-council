@@ -8,6 +8,8 @@ type WithNumberIds<Row> = {
     : Row[Field];
 };
 
+export type CaseListItem = WithNumberIds<Omit<Case, 'prBody'>>;
+
 export type CaseDetails = WithNumberIds<Case> & {
   claims: WithNumberIds<Claim>[];
   events: CaseEvent[];
@@ -15,11 +17,17 @@ export type CaseDetails = WithNumberIds<Case> & {
 
 const toNumberId = (id: bigint | null): number | null => (id === null ? null : Number(id));
 
-export const toCaseDetails = (found: LoadedCase): CaseDetails => ({
+export const toCaseListItem = (found: Omit<Case, 'prBody'>): CaseListItem => ({
   ...found,
   githubReviewId: toNumberId(found.githubReviewId),
+});
+
+export const toCaseDetails = (found: LoadedCase): CaseDetails => ({
+  ...toCaseListItem(found),
+  prBody: found.prBody,
   claims: found.claims.map((claim) => ({
     ...claim,
     githubRootCommentId: toNumberId(claim.githubRootCommentId),
   })),
+  events: found.events,
 });
