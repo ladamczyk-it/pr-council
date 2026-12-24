@@ -7,6 +7,7 @@ import {
   IsNotEmpty,
   IsObject,
   IsString,
+  MaxLength,
   Min,
   ValidateNested,
 } from 'class-validator';
@@ -26,6 +27,7 @@ class Citation {
 
   @IsString()
   @IsNotEmpty()
+  @MaxLength(2000)
   quote: string;
 }
 
@@ -39,6 +41,7 @@ class AttorneyResponse {
 
   @IsString()
   @IsNotEmpty()
+  @MaxLength(2000)
   argument: string;
 
   @IsObject({
@@ -81,7 +84,7 @@ export const attorneyResponseSchema = {
         properties: {
           code: { type: 'string', minLength: 1 },
           status: { type: 'string', enum: ['DEFENDED', 'MITIGATED', 'CONCEDED'] },
-          argument: { type: 'string', minLength: 1 },
+          argument: { type: 'string', minLength: 1, maxLength: 2000 },
           citation: {
             type: 'object',
             description: 'Required for DEFENDED and MITIGATED. Optional for CONCEDED.',
@@ -91,7 +94,7 @@ export const attorneyResponseSchema = {
               file: { type: 'string', minLength: 1 },
               startLine: { type: 'integer', minimum: 1 },
               endLine: { type: 'integer', minimum: 1 },
-              quote: { type: 'string', minLength: 1 },
+              quote: { type: 'string', minLength: 1, maxLength: 2000 },
             },
           },
           proposedSeverity: {

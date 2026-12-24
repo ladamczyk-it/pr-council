@@ -1,0 +1,163 @@
+import { Injectable } from '@nestjs/common';
+
+import { PrismaService } from '#src/prisma/prisma.service.js';
+
+import type { Case, CaseEvent, Claim, Prisma } from '#generated/prisma/client.js';
+import type { CaseStatus, RoleType } from '#generated/prisma/enums.js';
+import type { AttorneyResponseDto } from '#src/adapters/dto/attorney-response.dto.js';
+import type { JudgeVerdictDto } from '#src/adapters/dto/judge-verdict.dto.js';
+import type { ProsecutorClaimsDto } from '#src/adapters/dto/prosecutor-claims.dto.js';
+import type { ProsecutorEvaluationDto } from '#src/adapters/dto/prosecutor-evaluation.dto.js';
+import type { ReviewEvent } from '#src/github/github.service.js';
+
+import type { ReviewScope } from './transitions.js';
+
+type NewClaim = Pick<
+  Claim,
+  'code' | 'filePath' | 'startLine' | 'endLine' | 'subjectType' | 'severity' | 'title' | 'objection'
+>;
+
+export type LoadedCase = Case & { claims: Claim[]; events: CaseEvent[] };
+
+export type CompletedTurn = {
+  turn: number; // the number of the turn being saved, from 1
+  nextRole: RoleType;
+  newClaims?: readonly NewClaim[]; // turn 1
+} & (
+  | {
+      role: 'PROSECUTOR';
+      payload: (ProsecutorClaimsDto | ProsecutorEvaluationDto) & { scope?: ReviewScope };
+    }
+  | { role: 'ATTORNEY'; payload: AttorneyResponseDto }
+  | { role: 'JUDGE'; payload: JudgeVerdictDto & { event: ReviewEvent; scope?: ReviewScope } }
+);
+
+// A case in any other status is over, and nothing may change it.
+const runningCase = (id: number) => ({
+  id,
+  status: { in: ['QUEUED', 'IN_PROGRESS', 'RETRY_WAIT', 'AWAITING_JUDGE'] satisfies CaseStatus[] },
+});
+
+const statusBefore = (role: RoleType) => (role === 'JUDGE' ? 'AWAITING_JUDGE' : 'IN_PROGRESS');
+
+const resolvedStatuses: Record<ReviewEvent, CaseStatus> = {
+  APPROVE: 'RESOLVED_APPROVED',
+  REQUEST_CHANGES: 'RESOLVED_CHANGES_REQUESTED',
+  COMMENT: 'RESOLVED_COMMENTED',
+};
+
+const claimChanges = ({ role, payload }: CompletedTurn) => {
+  if (role === 'ATTORNEY') {
+    return payload.responses.map(({ code, status, argument, citation, proposedSeverity }) => ({
+      code,
+      data: {
+        status,
+        defenseText: argument,
+        // `null` clears the earlier answer's value; Prisma leaves an `undefined` field as it is.
+        defenseCitation: citation ? JSON.stringify(citation) : null,
+        proposedSeverity: proposedSeverity ?? null,
+      },
+    }));
+  }
+
+  if (role === 'JUDGE') {
+    return payload.verdicts.map(({ code, status, rationale }) => ({
+      code,
+      data: { status, judgeRationale: rationale },
+    }));
+  }
+
+  // The claims of turn 1 are created, not changed.
+  const evaluations = 'evaluations' in payload ? payload.evaluations : [];
+
+  return evaluations.map(({ code, status }) => ({ code, data: { status } }));
+};
+
+const verdictSourceOf = ({ role, payload }: CompletedTurn) => {
+  if (role !== 'JUDGE') {
+    return undefined;
+  }
+
+  return payload.verdicts.length > 0 ? 'JUDGE_RULING' : 'CONSENSUS';
+};
+
+// A DTO instance keeps its unset fields as `undefined`, and a class is not a JSON value.
+const toJson = (value: object): Prisma.InputJsonValue =>
+  JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
+
+@Injectable()
+export class DocketService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  load(caseId: number): Promise<LoadedCase | null> {
+    return this.prisma.case.findUnique({
+      where: { id: caseId },
+      include: { claims: { orderBy: { id: 'asc' } }, events: { orderBy: { turn: 'asc' } } },
+    });
+  }
+
+  async renewLock(caseId: number, nextRole: RoleType): Promise<boolean> {
+    const { count } = await this.prisma.case.updateMany({
+      where: runningCase(caseId),
+      data: { nextRole, status: statusBefore(nextRole), lockedAt: new Date() },
+    });
+
+    return count > 0;
+  }
+
+  async closeCase(caseId: number, event: ReviewEvent, reviewId: bigint): Promise<boolean> {
+    const { count } = await this.prisma.case.updateMany({
+      where: runningCase(caseId),
+      data: { status: resolvedStatuses[event], githubReviewId: reviewId, resolvedAt: new Date() },
+    });
+
+    return count > 0;
+  }
+
+  async saveThread(
+    claimId: number,
+    { rootCommentId, threadId }: { rootCommentId: bigint; threadId: string }
+  ): Promise<void> {
+    await this.prisma.claim.update({
+      where: { id: claimId },
+      data: { githubRootCommentId: rootCommentId, githubThreadId: threadId },
+    });
+  }
+
+  async markThreadResolved(claimId: number): Promise<void> {
+    await this.prisma.claim.update({ where: { id: claimId }, data: { isThreadResolved: true } });
+  }
+
+  async saveTurn(caseId: number, completed: CompletedTurn): Promise<boolean> {
+    const { turn, role, nextRole, payload, newClaims = [] } = completed;
+
+    // The adapter has one connection: a query outside `tx` would join this transaction.
+    return this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.case.updateMany({
+        where: { ...runningCase(caseId), currentTurn: turn - 1 },
+        data: {
+          currentTurn: turn,
+          nextRole,
+          status: statusBefore(nextRole),
+          lockedAt: new Date(),
+          verdictSource: verdictSourceOf(completed),
+        },
+      });
+
+      // Nothing is written yet, so there is nothing to roll back.
+      if (count === 0) {
+        return false;
+      }
+
+      await tx.claim.createMany({ data: newClaims.map((claim) => ({ ...claim, caseId })) });
+
+      for (const { code, data } of claimChanges(completed)) {
+        await tx.claim.update({ where: { caseId_code: { caseId, code } }, data });
+      }
+
+      await tx.caseEvent.create({ data: { caseId, turn, role, payload: toJson(payload) } });
+
+      return true;
+    });
+  }
+}

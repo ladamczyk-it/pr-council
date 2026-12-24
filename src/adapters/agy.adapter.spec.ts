@@ -2,6 +2,7 @@ import { existsSync, rmSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 
 import { RetryableError } from '#src/common/retryable-error.js';
+import { UnreviewableError } from '#src/common/unreviewable-error.js';
 import type { CouncilConfig, RoleConfig } from '#src/config/council-config.dto.js';
 
 import { fakeCli, type FakeCli } from '../../test/helpers/fakeCli.js';
@@ -131,7 +132,7 @@ describe('AgyAdapter', () => {
   it('refuses a prompt of 131,069 bytes with a permanent error before starting the CLI', async () => {
     const failure = run(['read'], {}, 'a'.repeat(131_069));
 
-    await expect(failure).rejects.toThrow(Error);
+    await expect(failure).rejects.toThrow(UnreviewableError);
     await expect(failure).rejects.not.toThrow(RetryableError);
     expect(existsSync(join(cli.directory, 'recording.json'))).toBe(false);
   });

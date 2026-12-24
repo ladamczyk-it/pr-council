@@ -35,3 +35,31 @@ _Avoid_: Conversation, discussion
 **Marker**:
 The hidden note in everything the council posts that says which case, claim and turn it belongs to.
 _Avoid_: Tag, signature
+
+**Case**:
+One review of one commit of a pull request, with its own number.
+_Avoid_: Review, run
+
+**Claim**:
+One problem the prosecutor raises, debated and decided on its own.
+_Avoid_: Issue, finding
+
+**Turn**:
+One answer from one role.
+_Avoid_: Round, step
+
+**Deadlock**:
+A claim the two sides still disagree on when the debate's turns run out.
+_Avoid_: Conflict, tie
+
+**Verdict**:
+The outcome of a case: approved, changes requested, or reviewed without approval.
+_Avoid_: Ruling, result
+
+**Ruling**:
+The judge's decision on one deadlocked claim.
+_Avoid_: Verdict
+
+**Summary**:
+The judge's closing text. It never decides the verdict.
+_Avoid_: Verdict, report

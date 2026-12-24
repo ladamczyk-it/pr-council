@@ -90,4 +90,16 @@ describe('attorney response', () => {
   it('DEFENDED with citation null is refused', async () => {
     await expect(validate({ ...defended, citation: null })).rejects.toThrow('responses.0.citation');
   });
+
+  it.each([
+    ['argument', 'responses.0.argument', (text: string) => ({ ...mitigated, argument: text })],
+    [
+      'quote',
+      'responses.0.citation.quote',
+      (text: string) => ({ ...mitigated, citation: { ...citation, quote: text } }),
+    ],
+  ])('a %s is accepted at 2,000 characters and refused over it', async (_field, path, withText) => {
+    await expect(validate(withText('a'.repeat(2000)))).resolves.toBeInstanceOf(AttorneyResponseDto);
+    await expect(validate(withText('a'.repeat(2001)))).rejects.toThrow(path);
+  });
 });

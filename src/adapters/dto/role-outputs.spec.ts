@@ -38,6 +38,7 @@ const completeVerdict = {
       rationale: 'The defense cites no line that resets the counter.',
     },
   ],
+  summary: 'The limit is never reset.',
 };
 
 describe('role outputs', () => {
@@ -135,8 +136,99 @@ describe('role outputs', () => {
   it('a verdict with status UPHELD is refused', async () => {
     const verdict = { ...completeVerdict.verdicts[0], status: 'UPHELD' };
 
-    await expect(parseAndValidate(JudgeVerdictDto, { verdicts: [verdict] })).rejects.toThrow(
-      'verdicts.0.status'
-    );
+    await expect(
+      parseAndValidate(JudgeVerdictDto, { ...completeVerdict, verdicts: [verdict] })
+    ).rejects.toThrow('verdicts.0.status');
+  });
+
+  it.each([{}, { summary: '' }])(
+    'a verdict with %j for a summary is refused naming summary',
+    async (summary) => {
+      await expect(
+        parseAndValidate(JudgeVerdictDto, { verdicts: completeVerdict.verdicts, ...summary })
+      ).rejects.toThrow('summary');
+    }
+  );
+
+  it('a summary with no verdicts is accepted', async () => {
+    const result = await parseAndValidate(JudgeVerdictDto, { verdicts: [], summary: 'x' });
+
+    expect(result).toBeInstanceOf(JudgeVerdictDto);
+  });
+
+  it('the verdict schema requires verdicts and summary', () => {
+    expect(judgeVerdictSchema.required).toStrictEqual(['verdicts', 'summary']);
+  });
+
+  it('a rationale of 1,000 characters is accepted', async () => {
+    const verdict = { ...completeVerdict.verdicts[0], rationale: 'a'.repeat(1000) };
+
+    const result = await parseAndValidate(JudgeVerdictDto, {
+      ...completeVerdict,
+      verdicts: [verdict],
+    });
+
+    expect(result).toBeInstanceOf(JudgeVerdictDto);
+  });
+
+  it('a rationale of 1,001 characters is refused', async () => {
+    const verdict = { ...completeVerdict.verdicts[0], rationale: 'a'.repeat(1001) };
+
+    await expect(
+      parseAndValidate(JudgeVerdictDto, { ...completeVerdict, verdicts: [verdict] })
+    ).rejects.toThrow('verdicts.0.rationale');
+  });
+
+  it.each([
+    ['title', 200],
+    ['objection', 2000],
+  ] as const)(
+    'a claim %s is accepted at %i characters and refused over it',
+    async (field, limit) => {
+      const atLimit = { ...completeClaims.claims[0], [field]: 'a'.repeat(limit) };
+      const overLimit = { ...completeClaims.claims[0], [field]: 'a'.repeat(limit + 1) };
+
+      await expect(
+        parseAndValidate(ProsecutorClaimsDto, { claims: [atLimit] })
+      ).resolves.toBeInstanceOf(ProsecutorClaimsDto);
+      await expect(parseAndValidate(ProsecutorClaimsDto, { claims: [overLimit] })).rejects.toThrow(
+        `claims.0.${field}`
+      );
+    }
+  );
+
+  it('an evaluation reason is accepted at 1,000 characters and refused over it', async () => {
+    const atLimit = { ...completeEvaluation.evaluations[0], reason: 'a'.repeat(1000) };
+    const overLimit = { ...completeEvaluation.evaluations[0], reason: 'a'.repeat(1001) };
+
+    await expect(
+      parseAndValidate(ProsecutorEvaluationDto, { evaluations: [atLimit] })
+    ).resolves.toBeInstanceOf(ProsecutorEvaluationDto);
+    await expect(
+      parseAndValidate(ProsecutorEvaluationDto, { evaluations: [overLimit] })
+    ).rejects.toThrow('evaluations.0.reason');
+  });
+
+  it.each(['startLine', 'endLine'])(
+    'a claim %s is accepted at 2,147,483,647 and refused over it',
+    async (field) => {
+      const atLimit = { ...completeClaims.claims[0], [field]: 2_147_483_647 };
+      const overLimit = { ...completeClaims.claims[0], [field]: 2_147_483_648 };
+
+      await expect(
+        parseAndValidate(ProsecutorClaimsDto, { claims: [atLimit] })
+      ).resolves.toBeInstanceOf(ProsecutorClaimsDto);
+      await expect(parseAndValidate(ProsecutorClaimsDto, { claims: [overLimit] })).rejects.toThrow(
+        `claims.0.${field}`
+      );
+    }
+  );
+
+  it('21 claims are accepted', async () => {
+    const claims = Array.from({ length: 21 }, () => completeClaims.claims[0]);
+
+    const result = await parseAndValidate(ProsecutorClaimsDto, { claims });
+
+    expect(result.claims).toHaveLength(21);
   });
 });

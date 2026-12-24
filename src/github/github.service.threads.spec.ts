@@ -105,7 +105,7 @@ describe('openThread body', () => {
     await service.openThread(councilCase, { ...claim, title: 'Total\nis  wrong' }, lineAnchor);
 
     expect(postedBody()).toBe(
-      `**C1 (BLOCKER): Total is wrong**\n\nThe sum skips the last item.\n\n${marker}`
+      `🔍 Prosecutor\n\n**C1 (BLOCKER): Total is wrong**\n\nThe sum skips the last item.\n\n${marker}`
     );
   });
 
@@ -130,7 +130,7 @@ describe('openThread refused anchor', () => {
 
     expect(github.posts()).toHaveLength(2);
     expect(github.posts()[1].body).toStrictEqual({
-      body: `**C1 (BLOCKER): Total is wrong**\n\nLines 10-12\n\nThe sum skips the last item.\n\n${marker}`,
+      body: `🔍 Prosecutor\n\n**C1 (BLOCKER): Total is wrong**\n\nLines 10-12\n\nThe sum skips the last item.\n\n${marker}`,
       commit_id: headSha,
       path: 'src/a.ts',
       subject_type: 'file',
@@ -145,7 +145,7 @@ describe('openThread file anchor lines', () => {
     await service.openThread(councilCase, claim, fileAnchor);
 
     expect(postedBody()).toBe(
-      `**C1 (BLOCKER): Total is wrong**\n\nLine 10\n\nThe sum skips the last item.\n\n${marker}`
+      `🔍 Prosecutor\n\n**C1 (BLOCKER): Total is wrong**\n\nLine 10\n\nThe sum skips the last item.\n\n${marker}`
     );
   });
 
@@ -153,7 +153,7 @@ describe('openThread file anchor lines', () => {
     await service.openThread(councilCase, { ...claim, startLine: null, endLine: null }, fileAnchor);
 
     expect(postedBody()).toBe(
-      `**C1 (BLOCKER): Total is wrong**\n\nThe sum skips the last item.\n\n${marker}`
+      `🔍 Prosecutor\n\n**C1 (BLOCKER): Total is wrong**\n\nThe sum skips the last item.\n\n${marker}`
     );
   });
 });

@@ -13,6 +13,7 @@ import { Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 
 import { RetryableError } from '#src/common/retryable-error.js';
+import { UnreviewableError } from '#src/common/unreviewable-error.js';
 import type { CouncilConfig } from '#src/config/council-config.dto.js';
 import { CouncilConfigModule } from '#src/config/council-config.module.js';
 
@@ -258,7 +259,7 @@ describe('GitService', () => {
 
       const error = await checkout({ headSha: bombSha }).catch((reason: unknown) => reason);
 
-      expect(error).toBeInstanceOf(Error);
+      expect(error).toBeInstanceOf(UnreviewableError);
       expect(error).not.toBeInstanceOf(RetryableError);
       expect((error as Error).message).toContain('too big');
       expect(remote.calls().filter(({ args }) => args.includes('checkout'))).toStrictEqual([]);

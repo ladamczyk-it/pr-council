@@ -3,7 +3,7 @@ import { Octokit } from '@octokit/rest';
 
 import { RetryableError } from '#src/common/retryable-error.js';
 
-import { buildBody } from './comment-body.js';
+import { buildBody, roleLabels } from './comment-body.js';
 import { GitHubError, toCouncilError } from './github-error.js';
 
 import type { Case, Claim } from '#generated/prisma/client.js';
@@ -78,7 +78,7 @@ type ThreadClaim = Pick<
 
 type ReplyClaim = Pick<Claim, 'code' | 'githubRootCommentId' | 'githubThreadId'>;
 
-type ReviewEvent = 'APPROVE' | 'REQUEST_CHANGES' | 'COMMENT';
+export type ReviewEvent = 'APPROVE' | 'REQUEST_CHANGES' | 'COMMENT';
 
 // Only a file comment needs it: a line comment shows its lines by itself.
 const lineNote = (anchor: Anchor, { startLine, endLine }: ThreadClaim): string[] => {
@@ -94,8 +94,10 @@ const lineNote = (anchor: Anchor, { startLine, endLine }: ThreadClaim): string[]
 const markerFor = ({ id, createdAt }: CouncilCase, code: string, turn: number): string =>
   `<!-- pr-council:case=${id}-${createdAt.getTime()}:claim=${code}:turn=${turn} -->`;
 
-const finalMarkerFor = ({ id, createdAt }: CouncilCase): string =>
-  `<!-- pr-council:case=${id}-${createdAt.getTime()}:final -->`;
+type ReviewPurpose = 'final' | 'unreviewable';
+
+const reviewMarkerFor = ({ id, createdAt }: CouncilCase, purpose: ReviewPurpose): string =>
+  `<!-- pr-council:case=${id}-${createdAt.getTime()}:${purpose} -->`;
 
 const isMarked =
   (marker: string) =>
@@ -129,7 +131,10 @@ export class GitHubService {
       this.postComment(
         councilCase,
         at,
-        buildBody([title, ...lineNote(at, claim), claim.objection].join('\n\n'), marker)
+        buildBody(
+          [roleLabels.PROSECUTOR, title, ...lineNote(at, claim), claim.objection].join('\n\n'),
+          marker
+        )
       );
 
     const existing = await this.findMarked(councilCase, marker);
@@ -209,8 +214,13 @@ export class GitHubService {
     }
   }
 
-  async submitReview(councilCase: CouncilCase, event: ReviewEvent, body: string): Promise<bigint> {
-    const marker = finalMarkerFor(councilCase);
+  async submitReview(
+    councilCase: CouncilCase,
+    event: ReviewEvent,
+    body: string,
+    purpose: ReviewPurpose = 'final'
+  ): Promise<bigint> {
+    const marker = reviewMarkerFor(councilCase, purpose);
 
     const before = await this.readReviewState(councilCase, marker);
 

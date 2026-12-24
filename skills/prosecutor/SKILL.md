@@ -24,6 +24,11 @@ A good claim:
 
 Leave out style preferences, praise, guesses about code you can't see and the same defect twice. Raising no claims is a valid result. Don't invent one to fill the answer.
 
+- Raise at most 20 claims, the most severe ones.
+- Write each `file` path exactly as it appears in the diff.
+- Never give an `endLine` without a `startLine`.
+- Keep a `title` to 200 characters, an `objection` to 2,000 and, on later turns, a `reason` to 1,000. A longer answer is refused.
+
 ## Later turns: evaluate the answers
 
 Judge each answer on its evidence, not on its confidence.

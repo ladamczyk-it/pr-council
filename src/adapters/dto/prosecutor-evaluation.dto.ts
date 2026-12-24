@@ -1,5 +1,13 @@
 import { Type } from 'class-transformer';
-import { IsArray, IsIn, IsNotEmpty, IsObject, IsString, ValidateNested } from 'class-validator';
+import {
+  IsArray,
+  IsIn,
+  IsNotEmpty,
+  IsObject,
+  IsString,
+  MaxLength,
+  ValidateNested,
+} from 'class-validator';
 
 class ProsecutorEvaluation {
   @IsString()
@@ -11,6 +19,7 @@ class ProsecutorEvaluation {
 
   @IsString()
   @IsNotEmpty()
+  @MaxLength(1000)
   reason: string;
 }
 
@@ -36,7 +45,7 @@ export const prosecutorEvaluationSchema = {
         properties: {
           code: { type: 'string', minLength: 1 },
           status: { type: 'string', enum: ['DISMISSED', 'UPHELD'] },
-          reason: { type: 'string', minLength: 1 },
+          reason: { type: 'string', minLength: 1, maxLength: 1000 },
         },
       },
     },

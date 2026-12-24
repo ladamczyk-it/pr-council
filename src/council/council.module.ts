@@ -1,5 +1,15 @@
 import { Module } from '@nestjs/common';
 
-// Filled in by plans/04-council-orchestrator.prompt.md
-@Module({})
+import { AdaptersModule } from '#src/adapters/adapters.module.js';
+import { GitModule } from '#src/git/git.module.js';
+import { GitHubModule } from '#src/github/github.module.js';
+
+import { DocketService } from './docket.service.js';
+import { OrchestratorService } from './orchestrator.service.js';
+
+@Module({
+  imports: [AdaptersModule, GitModule, GitHubModule],
+  providers: [DocketService, OrchestratorService],
+  exports: [OrchestratorService],
+})
 export class CouncilModule {}

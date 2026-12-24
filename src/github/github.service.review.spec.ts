@@ -137,3 +137,31 @@ describe('submitReview after a successful post', () => {
     expect(github.posts()).toHaveLength(1);
   });
 });
+
+describe('submitReview for an unreviewable pull request', () => {
+  const submit = (purpose?: 'unreviewable') =>
+    service.submitReview(councilCase, 'COMMENT', 'Case 12', purpose);
+
+  it('ends with the unreviewable marker and posts nothing on a repeat', async () => {
+    const first = await submit('unreviewable');
+
+    await expect(submit('unreviewable')).resolves.toBe(first);
+
+    expect(github.posts().map(({ body }) => body?.body)).toStrictEqual([
+      `Case 12\n\n${marker.replace(':final', ':unreviewable')}`,
+    ]);
+  });
+
+  it('does not stand in for the final review', async () => {
+    const unreviewable = await submit('unreviewable');
+
+    const final = await submit();
+
+    expect(final).not.toBe(unreviewable);
+    expect(github.posts().map(({ body }) => body?.body)).toStrictEqual([
+      `Case 12\n\n${marker.replace(':final', ':unreviewable')}`,
+      `Case 12\n\n${marker}`,
+    ]);
+    await expect(submit()).resolves.toBe(final);
+  });
+});
