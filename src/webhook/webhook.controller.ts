@@ -15,7 +15,7 @@ import { GitHubService } from '#src/github/github.service.js';
 import { CouncilQueue } from '#src/queue/council-queue.js';
 
 import { GitHubSignatureGuard } from './github-signature.guard.js';
-import { readPullRequestEvent } from './pull-request-event.dto.js';
+import { readInstallationId, readPullRequestEvent } from './pull-request-event.dto.js';
 import { parseTargetEvents } from './target-events.js';
 
 @Controller('webhooks/github')
@@ -24,6 +24,8 @@ export class WebhookController {
 
   private readonly targetEvents: Set<string>;
 
+  private readonly installationId: number;
+
   constructor(
     private readonly docket: DocketService,
     private readonly github: GitHubService,
@@ -31,6 +33,7 @@ export class WebhookController {
   ) {
     // Read here: at module top level, .env may not be loaded yet.
     this.targetEvents = parseTargetEvents(process.env.TARGET_EVENTS);
+    this.installationId = Number(process.env.GITHUB_APP_INSTALLATION_ID);
   }
 
   @Post()
@@ -41,11 +44,8 @@ export class WebhookController {
     @Body() body: unknown,
     @Headers('x-github-event') event: string | undefined
   ): Promise<{ caseId: number } | { ignored: string }> {
-    const installationId = (body as { installation?: { id?: unknown } | null } | undefined)
-      ?.installation?.id;
-
     // GitHub signs the events of anyone who installs a public App with our secret too.
-    if (installationId !== Number(process.env.GITHUB_APP_INSTALLATION_ID)) {
+    if ((await readInstallationId(body)) !== this.installationId) {
       return { ignored: "the event is not from the council's installation" };
     }
 

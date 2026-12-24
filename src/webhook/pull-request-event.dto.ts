@@ -10,14 +10,11 @@ import {
   ValidateIf,
 } from 'class-validator';
 
+import { repoPattern, shaPattern } from '#src/common/github-patterns.js';
 import { parseAndValidate } from '#src/common/validate-dto.js';
 
 // Both author fields are null when the user is, and only then.
 const isNotNull = (_dto: object, value: unknown): boolean => value !== null;
-
-// `owner/name`, neither part `.` or `..`: it goes into a GitHub URL.
-const repoPattern = /^(?!\.{1,2}\/)[\w.-]+\/(?!\.{1,2}$)[\w.-]+$/;
-const shaPattern = /^[0-9a-f]{40}$/;
 
 export class PullRequestEventDto {
   @IsString()
@@ -74,6 +71,18 @@ export class PullRequestEventDto {
 
 // Only lets the fields be picked; parseAndValidate is what checks them.
 type Unchecked = { [field: string]: Unchecked } | null | undefined;
+
+class InstallationDto {
+  @IsInt()
+  id: number;
+}
+
+// Undefined instead of a rejection: a bad id is an event to ignore, not a bad request.
+export const readInstallationId = (body: unknown): Promise<number | undefined> =>
+  parseAndValidate(InstallationDto, { id: (body as Unchecked)?.installation?.id }).then(
+    ({ id }) => id,
+    () => undefined
+  );
 
 export const readPullRequestEvent = async (body: unknown): Promise<PullRequestEventDto> => {
   const event = body as Unchecked;

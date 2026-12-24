@@ -6,6 +6,7 @@ import type { Readable } from 'node:stream';
 
 import { Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 
+import { repoPattern, shaPattern } from '#src/common/github-patterns.js';
 import { superviseProcessGroup } from '#src/common/process-group.js';
 import { RetryableError } from '#src/common/retryable-error.js';
 import { UnreviewableError } from '#src/common/unreviewable-error.js';
@@ -28,8 +29,6 @@ const clonesRoot = '/tmp/pr-council';
 // shortcut: fixed limits on what a checkout expands; make them config when a real repository hits one.
 const maximumTreeEntries = 100_000;
 const maximumTreeBytes = 1024 ** 3;
-const shaPattern = /^[0-9a-f]{40}$/;
-const repoPattern = /^[\w.-]+\/[\w.-]+$/;
 const gitSettings = [
   'core.symlinks=false',
   'core.hooksPath=/dev/null',
@@ -58,7 +57,7 @@ const assertValidShas = (baseSha: string, headSha: string): void => {
 };
 
 const assertValidTarget = ({ repo, baseSha, headSha }: CheckoutTarget): void => {
-  if (!repoPattern.test(repo) || repo.split('/').some((part) => part === '.' || part === '..')) {
+  if (!repoPattern.test(repo)) {
     throw new Error(`invalid repository name: ${JSON.stringify(repo)}`);
   }
 
