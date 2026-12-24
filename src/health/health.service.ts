@@ -10,7 +10,7 @@ type CliResults = Partial<Record<Engine, CheckResult>>;
 
 const messageOf = (thrown: unknown) => (thrown instanceof Error ? thrown.message : String(thrown));
 
-interface HealthReport {
+export interface HealthReport {
   /** 'ok' only when every check is 'ok'. */
   status: CheckResult;
   checks: { database: CheckResult } & CliResults;

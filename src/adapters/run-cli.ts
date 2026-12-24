@@ -115,7 +115,7 @@ const execute = (command: Command, workingDirectory: string): Promise<Execution>
   });
 
 /** Rejects unless `<binary> --version` exits with code 0 within 5 seconds. */
-export const checkCliStarts = (binary: 'claude' | 'agy'): Promise<void> =>
+export const checkCliStarts = (binary: Command['binary']): Promise<void> =>
   new Promise((resolve, reject) => {
     // agy runs the hooks of the folder it starts in, and only root can write to /.
     const child = startCli({ binary, args: ['--version'] }, '/');
