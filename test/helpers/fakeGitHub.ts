@@ -11,6 +11,9 @@ export const appEnv = {
     privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
   }).privateKey,
   GITHUB_APP_INSTALLATION_ID: '456',
+  GITHUB_WEBHOOK_SECRET: 'webhook-secret',
+  // Empty, so that a developer's .env can't change e2e results.
+  TARGET_EVENTS: '',
 };
 
 export const isTokenPath = (path: string): boolean => path.endsWith('/access_tokens');

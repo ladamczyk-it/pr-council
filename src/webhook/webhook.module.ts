@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 
-// Filled in by plans/06-webhook-intake.prompt.md
-@Module({})
+import { WebhookController } from './webhook.controller.js';
+
+@Module({ controllers: [WebhookController] })
 export class WebhookModule {}
