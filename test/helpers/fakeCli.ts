@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -30,13 +30,20 @@ export interface FakeCli {
   /** Put it first on PATH, and remove it afterwards. */
   directory: string;
   readRecording: () => Recording;
+  countStarts: () => number;
 }
 
 // Runs in the executable, so it may use nothing from this file.
-const main = async (behaviour: Behaviour, recordingPath: string): Promise<void> => {
+const main = async (
+  behaviour: Behaviour,
+  recordingPath: string,
+  startsPath: string
+): Promise<void> => {
   const { spawn } = process.getBuiltinModule('node:child_process');
   const fs = process.getBuiltinModule('node:fs');
   const mcpConfigPath = '.agents/mcp_config.json';
+
+  fs.appendFileSync(startsPath, 'start\n');
 
   if (behaviour.ignoresSigterm) {
     process.on('SIGTERM', () => undefined);
@@ -87,15 +94,18 @@ const main = async (behaviour: Behaviour, recordingPath: string): Promise<void> 
 export const fakeCli = (binary: 'claude' | 'agy', behaviour: Behaviour = {}): FakeCli => {
   const directory = mkdtempSync(join(tmpdir(), 'fake-cli-'));
   const recordingPath = join(directory, 'recording.json');
+  const startsPath = join(directory, 'starts');
 
   writeFileSync(
     join(directory, binary),
-    `#!/usr/bin/env node\n(${main})(${JSON.stringify(behaviour)}, ${JSON.stringify(recordingPath)});\n`,
+    `#!/usr/bin/env node\n(${main})(${JSON.stringify(behaviour)}, ${JSON.stringify(recordingPath)}, ${JSON.stringify(startsPath)});\n`,
     { mode: 0o755 }
   );
 
   return {
     directory,
     readRecording: () => JSON.parse(readFileSync(recordingPath, 'utf8')) as Recording,
+    countStarts: () =>
+      existsSync(startsPath) ? readFileSync(startsPath, 'utf8').split('\n').length - 1 : 0,
   };
 };
