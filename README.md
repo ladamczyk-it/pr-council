@@ -34,6 +34,20 @@ GitHub does not resend a failed delivery. After a 503 (the access check failed),
 
 Turn on "Dismiss stale approvals" on the reviewed repositories, because the council does not withdraw its own approval. That the setting also covers a changed base branch is untested.
 
+## Cases
+
+A pull request event becomes a case. The routes below read and retry cases:
+
+- `GET /cases` lists cases, newest first. `repo` takes `owner/name`, `status` takes a case status, `limit` defaults to 50 and stops at 100. `before` takes a case id and returns only older cases, for the next page.
+- `GET /cases/:id` shows one case. It answers 404 when the case is unknown.
+- `POST /cases/:id/retry` queues a case again. It answers 202 with the case id. It answers 409 when the case is not `RETRY_WAIT` or `FAILED_PERMANENT`, when it is not the newest case of its pull request, or when it changed while being retried.
+
+The app has no login. Whoever reaches the port can read cases and retry them. The case routes answer only when the `Host` header names this machine: `localhost`, `127.0.0.1` or `[::1]`. Other hosts get 403. That check is not a login. Behind a reverse proxy, expose only `/webhooks/github`. `npm run dev` listens on every interface, so use it only on a network you trust.
+
+A web page open in a browser on the same machine can trigger a retry. The browser sends the POST either way, and CORS headers only decide whether the page can read the answer. Changing CORS headers does not stop it.
+
+`PORT` sets the port, and defaults to 3000. In Docker it also sets the host port on `127.0.0.1`. Set `PORT` in `.env` only. If `PORT` is exported in your shell, the compose port mapping takes the shell value while the container still reads `.env`, so the two can differ.
+
 ## Docker
 
 The container uses the host's `~/.claude` and `~/.gemini` logins. Run this once before the first `docker compose up`, or Docker creates the missing mount points on the host as root:

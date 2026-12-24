@@ -5,7 +5,7 @@ services:
     init: true
     env_file: .env
     ports:
-      - 127.0.0.1:3000:3000
+      - 127.0.0.1:${PORT:-3000}:${PORT:-3000}
     volumes:
       - ./data:/data
       - ./council.config.yaml:/app/council.config.yaml:ro
