@@ -17,15 +17,20 @@ import {
 import { checkCitation } from './citation.js';
 import { finalReviewText, noticeText, replyText } from './comments.js';
 import { claimsPrompt, defensePrompt, evaluationPrompt, verdictPrompt } from './prompts.js';
-import { askedClaims, decideVerdict, nextRole, type ReviewScope } from './transitions.js';
+import {
+  askedClaims,
+  claimLimit,
+  decideVerdict,
+  ignoredFileLimit,
+  nextRole,
+  type ReviewScope,
+} from './transitions.js';
 
 import type { CaseEvent, Claim } from '#generated/prisma/client.js';
 import type { ClaimStatus, RoleType } from '#generated/prisma/enums.js';
 import type { AttorneyResponseDto } from '#src/adapters/dto/attorney-response.dto.js';
 import type { JudgeVerdictDto } from '#src/adapters/dto/judge-verdict.dto.js';
 import type { ProsecutorEvaluationDto } from '#src/adapters/dto/prosecutor-evaluation.dto.js';
-
-const claimLimit = 20;
 
 type Diff = Awaited<ReturnType<GitService['diff']>>;
 
@@ -71,7 +76,7 @@ const scopeOf = (facts: Diff['facts'], droppedSeverities: string[]): ReviewScope
   coverage: facts.coverage,
   ignoredFiles: facts.files
     .filter(({ inDiff }) => inDiff === 'ignored')
-    .slice(0, 50)
+    .slice(0, ignoredFileLimit)
     .map(({ path }) => path),
   droppedSeverities,
 });

@@ -1,6 +1,12 @@
 import { ClaimStatus, RoleType } from '#generated/prisma/enums.js';
 
-import { allowedDowngrades, askedClaims, decideVerdict, nextRole } from './transitions.js';
+import {
+  allowedDowngrades,
+  askedClaims,
+  decideVerdict,
+  isStillOpen,
+  nextRole,
+} from './transitions.js';
 
 const claimsIn = (...statuses: ClaimStatus[]) => statuses.map((status) => ({ status }));
 
@@ -87,6 +93,21 @@ describe('allowedDowngrades', () => {
     ['NIT', ['BLOCKER'], []],
   ])('lets %s with %j blocking drop to %j', (severity, blocking, expected) => {
     expect(allowedDowngrades(severity, blocking)).toStrictEqual(expected);
+  });
+});
+
+describe('isStillOpen', () => {
+  it.each([
+    ['OPEN', false],
+    ['DEFENDED', false],
+    ['MITIGATED', false],
+    ['CONCEDED', true],
+    ['DISMISSED', false],
+    ['UPHELD', false],
+    ['SUSTAINED', true],
+    ['OVERRULED', false],
+  ] as const)('for %s is %s', (status, expected) => {
+    expect(isStillOpen(status)).toBe(expected);
   });
 });
 

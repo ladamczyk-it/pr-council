@@ -1,7 +1,7 @@
 import { SEVERITIES } from '#src/config/council-config.dto.js';
 import { roleLabels } from '#src/github/comment-body.js';
 
-import type { ReviewScope } from './transitions.js';
+import { claimLimit, ignoredFileLimit, isStillOpen, type ReviewScope } from './transitions.js';
 import type { ClaimStatus, RoleType } from '#generated/prisma/enums.js';
 import type { Case, Claim } from '#generated/prisma/client.js';
 import type { ReviewEvent } from '#src/github/github.service.js';
@@ -70,7 +70,7 @@ const headlines: Record<ReviewEvent, string> = {
 };
 
 const openClaimsLine = ({ repo, prNumber }: ReviewedCase, claims: FinalReview['claims']) => {
-  const open = claims.filter(({ status }) => status === 'CONCEDED' || status === 'SUSTAINED');
+  const open = claims.filter(({ status }) => isStillOpen(status));
   const names = open.map(({ code, severity, githubRootCommentId: commentId }) => {
     const name = `${code} ${severity}`;
 
@@ -103,7 +103,7 @@ const unreviewedFilesLine = ({ ignored, too_large, partial, binary }: ReviewScop
 };
 
 const ignoredFilesLine = ({ coverage, ignoredFiles }: ReviewScope) => {
-  const names = ignoredFiles.slice(0, 50).map(codeSpan);
+  const names = ignoredFiles.slice(0, ignoredFileLimit).map(codeSpan);
   const more = coverage.ignored - names.length;
 
   const rest = more > 0 ? ` and ${more} more` : '';
@@ -120,7 +120,7 @@ const overLimitLine = (severities: string[]) => {
 
   return (
     severities.length > 0 &&
-    `Over the limit of 20 claims, not debated: ${severities.length} (${parts.join(', ')})`
+    `Over the limit of ${claimLimit} claims, not debated: ${severities.length} (${parts.join(', ')})`
   );
 };
 

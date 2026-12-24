@@ -1,4 +1,4 @@
-import { allowedDowngrades, askedClaims } from './transitions.js';
+import { allowedDowngrades, askedClaims, claimLimit } from './transitions.js';
 import { cleanText, createDelimiters } from './untrusted-text.js';
 
 import type { Case, CaseEvent, Claim } from '#generated/prisma/client.js';
@@ -85,7 +85,9 @@ export function claimsPrompt(
   diff: string
 ): string {
   return assemble(
-    ['Raise your claims against this pull request: at most 20 claims, the most severe ones.'],
+    [
+      `Raise your claims against this pull request: at most ${claimLimit} claims, the most severe ones.`,
+    ],
     pullRequest,
     { facts: JSON.stringify(facts), diff }
   );

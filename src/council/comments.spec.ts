@@ -167,6 +167,14 @@ Summary by the judge:
     );
   });
 
+  it('counts dropped claims without a note when none was downgraded', () => {
+    const body = review({
+      claims: [claim('C1', 'DISMISSED', 'BLOCKER'), claim('C2', 'OVERRULED', 'WARNING')],
+    });
+
+    expect(body).toBe(approval('- Dropped: 2'));
+  });
+
   // The scope holds at most 50 names; 55 tell the cap apart from counting the names given.
   it.each([50, 55])('shows 50 of 60 ignored files when given %i names', (given) => {
     const names = Array.from({ length: given }, (_, index) => `f${index + 1}.lock`);
@@ -231,6 +239,17 @@ Summary by the judge:
         'Nothing to fix.',
       ].join('\n\n')
     );
+  });
+
+  it('does not say that no file could be reviewed when one was partly read', () => {
+    const body = review({
+      scope: {
+        ...nothingToList.scope,
+        coverage: { full: 0, partial: 1, ignored: 0, too_large: 0, binary: 0 },
+      },
+    });
+
+    expect(body).toBe(approval('- Not reviewed: 1 partly shown'));
   });
 
   it('states the verdict before a summary that says "Approved"', () => {
