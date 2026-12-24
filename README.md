@@ -2,7 +2,7 @@
 
 Reviews GitHub pull requests through a debate between three AI roles: a prosecutor raises claims, an attorney defends the code, and a judge settles what they can't agree on.
 
-**Status: scaffold.** The app starts and has its database, configuration and Docker files, but no routes yet.
+**Status: scaffold.** The app starts and has its database, configuration and Docker files, and runs queued cases in the background, but has no routes yet.
 
 ## Local setup
 
@@ -15,7 +15,9 @@ npm run dev
 
 To start, the service needs `GITHUB_TOKEN`, or all of `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` and `GITHUB_APP_INSTALLATION_ID`, with Pull requests and Contents both read and write. Contents write is there because GitHub refuses to resolve a review thread without it.
 
-`npm test` runs the tests and `npm run qoq:check` the quality gates.
+`npm test` runs the tests, which need Docker for Redis, and `npm run qoq:check` the quality gates.
+
+Don't run `npm run dev` and the container at the same time. They share one Redis but not the database, so each would take the other's jobs.
 
 ## Docker
 

@@ -22,7 +22,17 @@ export default {
       {
         template: 'qoq-oxlint-ts-jest',
         files: ['src/**/*.spec.ts', 'test/**/*spec.ts'],
-        rules: {},
+        rules: {
+          'no-restricted-properties': [
+            'error',
+            ...['on', 'once'].map((property) => ({
+              object: 'process',
+              property,
+              message:
+                "A sandbox listener never sees unhandledRejection, and Jest's own handler already fails the test.",
+            })),
+          ],
+        },
       },
     ],
   },

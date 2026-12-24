@@ -10,6 +10,6 @@ import { OrchestratorService } from './orchestrator.service.js';
 @Module({
   imports: [AdaptersModule, GitModule, GitHubModule],
   providers: [DocketService, OrchestratorService],
-  exports: [OrchestratorService],
+  exports: [DocketService, OrchestratorService],
 })
 export class CouncilModule {}

@@ -32,13 +32,57 @@ export type CompletedTurn = {
   | { role: 'JUDGE'; payload: JudgeVerdictDto & { event: ReviewEvent; scope?: ReviewScope } }
 );
 
+type CaseFailure =
+  | { status: 'RETRY_WAIT'; retryCount: number; nextRetryAt: Date; lastError: string }
+  | { status: 'FAILED_PERMANENT'; lastError: string };
+
+// The statuses of a case that a run has taken and is working on.
+const takenStatuses: CaseStatus[] = ['IN_PROGRESS', 'AWAITING_JUDGE'];
+
 // A case in any other status is over, and nothing may change it.
 const runningCase = (id: number) => ({
   id,
-  status: { in: ['QUEUED', 'IN_PROGRESS', 'RETRY_WAIT', 'AWAITING_JUDGE'] satisfies CaseStatus[] },
+  status: { in: [...takenStatuses, 'QUEUED', 'RETRY_WAIT'] satisfies CaseStatus[] },
 });
 
-const statusBefore = (role: RoleType) => (role === 'JUDGE' ? 'AWAITING_JUDGE' : 'IN_PROGRESS');
+const statusBefore = (role: RoleType): CaseStatus =>
+  role === 'JUDGE' ? 'AWAITING_JUDGE' : 'IN_PROGRESS';
+
+const staleAfterMilliseconds = 10 * 60 * 1000;
+const silentStop = 'the run stopped without recording an error';
+
+type TakeChanges = {
+  status: CaseStatus;
+  lockedAt?: Date;
+  retryCount?: number;
+  lastError?: string;
+};
+
+// What taking the case writes, or `null` when it may not be taken.
+const changesOnTake = (found: Case, retryLimit: number): TakeChanges | null => {
+  const { status, nextRole, lockedAt, retryCount, nextRetryAt } = found;
+  const now = new Date();
+  const taken = { status: statusBefore(nextRole), lockedAt: now };
+
+  if (status === 'QUEUED') {
+    return taken;
+  }
+
+  if (status === 'RETRY_WAIT') {
+    return nextRetryAt && nextRetryAt <= now ? taken : null;
+  }
+
+  const isRunning = takenStatuses.includes(status);
+  const isStale = lockedAt !== null && lockedAt.getTime() < now.getTime() - staleAfterMilliseconds;
+
+  if (!isRunning || !isStale) {
+    return null;
+  }
+
+  return retryCount < retryLimit
+    ? { ...taken, retryCount: retryCount + 1, lastError: silentStop }
+    : { status: 'FAILED_PERMANENT', lastError: silentStop };
+};
 
 const resolvedStatuses: Record<ReviewEvent, CaseStatus> = {
   APPROVE: 'RESOLVED_APPROVED',
@@ -100,6 +144,64 @@ export class DocketService {
     const { count } = await this.prisma.case.updateMany({
       where: runningCase(caseId),
       data: { nextRole, status: statusBefore(nextRole), lockedAt: new Date() },
+    });
+
+    return count > 0;
+  }
+
+  async dueCaseIds(): Promise<number[]> {
+    const now = new Date();
+    const staleBefore = new Date(now.getTime() - staleAfterMilliseconds);
+    const due = await this.prisma.case.findMany({
+      where: {
+        OR: [
+          { status: 'RETRY_WAIT', nextRetryAt: { lte: now } },
+          { status: { in: takenStatuses }, lockedAt: { lt: staleBefore } },
+          { status: 'QUEUED', updatedAt: { lt: staleBefore } },
+        ],
+      },
+      select: { id: true },
+      orderBy: { id: 'asc' },
+    });
+
+    return due.map(({ id }) => id);
+  }
+
+  async takeCase(
+    caseId: number,
+    retryLimit: number
+  ): Promise<Pick<Case, 'status' | 'retryCount'> | null> {
+    const found = await this.prisma.case.findUnique({ where: { id: caseId } });
+    const changes = found && changesOnTake(found, retryLimit);
+
+    if (!changes) {
+      return null;
+    }
+
+    const { status, lockedAt, retryCount } = found;
+    // The values just read must still hold, or another worker got here first.
+    const { count } = await this.prisma.case.updateMany({
+      where: { id: caseId, status, lockedAt, retryCount },
+      data: changes,
+    });
+
+    return count > 0
+      ? { status: changes.status, retryCount: changes.retryCount ?? retryCount }
+      : null;
+  }
+
+  async saveFailure(
+    caseId: number,
+    takenRetryCount: number,
+    failure: CaseFailure
+  ): Promise<boolean> {
+    const { count } = await this.prisma.case.updateMany({
+      where: {
+        id: caseId,
+        retryCount: takenRetryCount,
+        status: { in: takenStatuses },
+      },
+      data: { ...failure, lastError: failure.lastError.slice(0, 1000) },
     });
 
     return count > 0;

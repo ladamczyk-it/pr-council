@@ -63,3 +63,11 @@ _Avoid_: Verdict
 **Summary**:
 The judge's closing text. It never decides the verdict.
 _Avoid_: Verdict, report
+
+**Take**:
+To start or resume work on a case, so that nobody else works on it at the same time.
+_Avoid_: Claim (a claim is a problem the prosecutor raises), lock, pick up
+
+**Retry**:
+Another attempt at a case after a failure or a crash. It repeats only the turn that was not finished.
+_Avoid_: Rerun, restart
