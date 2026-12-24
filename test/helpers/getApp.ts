@@ -7,6 +7,7 @@ import { OrchestratorService } from '#src/council/orchestrator.service.js';
 import { appEnv } from './fakeGitHub.js';
 
 import type { INestApplication } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 
 // Mirrors src/main.ts.
 export const getApp = async (): Promise<INestApplication> => {
@@ -18,7 +19,9 @@ export const getApp = async (): Promise<INestApplication> => {
     .overrideProvider(OrchestratorService)
     .useValue({ run: () => Promise.resolve() })
     .compile();
-  const app = moduleRef.createNestApplication({ rawBody: true });
+  const app = moduleRef.createNestApplication<NestExpressApplication>({ rawBody: true });
+
+  app.useBodyParser('json', { limit: '1mb' });
 
   app.useGlobalPipes(createGlobalValidationPipe());
   await app.init();

@@ -112,4 +112,23 @@ describe('POST /webhooks/github', () => {
     expect(response.status).toBe(202);
     expect(response.body).toStrictEqual({ ignored: 'only pull_request events start a case' });
   });
+
+  const pingOfSize = (bytes: number) => ({
+    installation: { id: 456 },
+    filler: 'x'.repeat(bytes),
+  });
+
+  it('accepts a signed 300 KB event', async () => {
+    const response = await deliverSigned(pingOfSize(300 * 1024), { 'x-github-event': 'ping' });
+
+    expect(response.status).toBe(202);
+  });
+
+  it('refuses a body over 1 MB with 413, before the signature check', async () => {
+    const body = JSON.stringify(pingOfSize(1024 * 1024));
+
+    const response = await deliver(body, { 'x-github-event': 'ping' });
+
+    expect(response.status).toBe(413);
+  });
 });
