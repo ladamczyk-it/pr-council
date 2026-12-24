@@ -44,6 +44,7 @@ model Case {
   repo           String // "owner/name"
   prNumber       Int
   baseSha        String
+  baseRef        String      @default("") // the base branch's name
   headSha        String
   headRef        String
   prTitle        String
@@ -60,6 +61,7 @@ model Case {
   createdAt      DateTime    @default(now())
   updatedAt      DateTime    @updatedAt
   resolvedAt     DateTime?
+  prUpdatedAt    DateTime? // GitHub's `updated_at` in the last event accepted for this case
   claims         Claim[]
   events         CaseEvent[]
 

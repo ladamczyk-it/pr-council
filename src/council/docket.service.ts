@@ -36,14 +36,18 @@ type CaseFailure =
   | { status: 'RETRY_WAIT'; retryCount: number; nextRetryAt: Date; lastError: string }
   | { status: 'FAILED_PERMANENT'; lastError: string };
 
+type PullRequestEvent = Pick<
+  Case,
+  'repo' | 'prNumber' | 'baseRef' | 'headRef' | 'baseSha' | 'headSha' | 'prTitle' | 'prBody'
+> & { prUpdatedAt: Date };
+
 // The statuses of a case that a run has taken and is working on.
 const takenStatuses: CaseStatus[] = ['IN_PROGRESS', 'AWAITING_JUDGE'];
 
-// A case in any other status is over, and nothing may change it.
-const runningCase = (id: number) => ({
-  id,
-  status: { in: [...takenStatuses, 'QUEUED', 'RETRY_WAIT'] satisfies CaseStatus[] },
-});
+const runningStatuses: CaseStatus[] = [...takenStatuses, 'QUEUED', 'RETRY_WAIT'];
+
+// A case in any other status is over, and only `openCase` may change it, to set `prUpdatedAt`.
+const runningCase = (id: number) => ({ id, status: { in: runningStatuses } });
 
 const statusBefore = (role: RoleType): CaseStatus =>
   role === 'JUDGE' ? 'AWAITING_JUDGE' : 'IN_PROGRESS';
@@ -90,6 +94,9 @@ const resolvedStatuses: Record<ReviewEvent, CaseStatus> = {
   COMMENT: 'RESOLVED_COMMENTED',
 };
 
+// A commit whose case failed for good or was superseded may be reviewed again.
+const matchableStatuses: CaseStatus[] = [...runningStatuses, ...Object.values(resolvedStatuses)];
+
 const claimChanges = ({ role, payload }: CompletedTurn) => {
   if (role === 'ATTORNEY') {
     return payload.responses.map(({ code, status, argument, citation, proposedSeverity }) => ({
@@ -132,6 +139,44 @@ const toJson = (value: object): Prisma.InputJsonValue =>
 @Injectable()
 export class DocketService {
   constructor(private readonly prisma: PrismaService) {}
+
+  async openCase(pullRequest: PullRequestEvent): Promise<{ caseId: number } | { ignored: string }> {
+    const { repo, prNumber, headSha, baseRef, prUpdatedAt } = pullRequest;
+
+    // The adapter has one connection: a query outside `tx` would join this transaction.
+    return this.prisma.$transaction(async (tx) => {
+      const later = await tx.case.findFirst({
+        where: { repo, prNumber, prUpdatedAt: { gt: prUpdatedAt } },
+      });
+
+      if (later) {
+        return { ignored: 'a newer event of this pull request was already handled' };
+      }
+
+      const newest = await tx.case.findFirst({
+        where: { repo, prNumber },
+        orderBy: { id: 'desc' },
+      });
+      const isSameCommit = newest?.headSha === headSha && newest.baseRef === baseRef;
+      const match = isSameCommit && matchableStatuses.includes(newest.status) ? newest : null;
+
+      await tx.case.updateMany({
+        where: { repo, prNumber, status: { in: runningStatuses }, id: { not: match?.id } },
+        data: { status: 'SUPERSEDED' },
+      });
+
+      if (match) {
+        // So that a late event from before this one cannot supersede the case.
+        await tx.case.update({ where: { id: match.id }, data: { prUpdatedAt } });
+
+        return { ignored: 'this commit already has a case' };
+      }
+
+      const { id } = await tx.case.create({ data: pullRequest });
+
+      return { caseId: id };
+    });
+  }
 
   load(caseId: number): Promise<LoadedCase | null> {
     return this.prisma.case.findUnique({
