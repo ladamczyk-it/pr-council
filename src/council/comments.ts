@@ -1,7 +1,13 @@
 import { SEVERITIES } from '#src/config/council-config.dto.js';
 import { roleLabels } from '#src/github/comment-body.js';
 
-import { claimLimit, ignoredFileLimit, isStillOpen, type ReviewScope } from './transitions.js';
+import {
+  claimLimit,
+  ignoredFileLimit,
+  isDropped,
+  isStillOpen,
+  type ReviewScope,
+} from './transitions.js';
 import type { ClaimStatus, RoleType } from '#generated/prisma/enums.js';
 import type { Case, Claim } from '#generated/prisma/client.js';
 import type { ReviewEvent } from '#src/github/github.service.js';
@@ -83,7 +89,7 @@ const openClaimsLine = ({ repo, prNumber }: ReviewedCase, claims: FinalReview['c
 };
 
 const droppedClaimsLine = (claims: FinalReview['claims']) => {
-  const dropped = claims.filter(({ status }) => status === 'DISMISSED' || status === 'OVERRULED');
+  const dropped = claims.filter(({ status }) => isDropped(status));
   const downgraded = dropped.filter(({ proposedSeverity }) => proposedSeverity !== null).length;
   const note = downgraded > 0 ? `, of which downgraded: ${downgraded}` : '';
 

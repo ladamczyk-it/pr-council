@@ -4,6 +4,7 @@ import {
   allowedDowngrades,
   askedClaims,
   decideVerdict,
+  isDropped,
   isStillOpen,
   nextRole,
 } from './transitions.js';
@@ -108,6 +109,21 @@ describe('isStillOpen', () => {
     ['OVERRULED', false],
   ] as const)('for %s is %s', (status, expected) => {
     expect(isStillOpen(status)).toBe(expected);
+  });
+});
+
+describe('isDropped', () => {
+  it.each([
+    ['OPEN', false],
+    ['DEFENDED', false],
+    ['MITIGATED', false],
+    ['CONCEDED', false],
+    ['DISMISSED', true],
+    ['UPHELD', false],
+    ['SUSTAINED', false],
+    ['OVERRULED', true],
+  ] as const)('for %s is %s', (status, expected) => {
+    expect(isDropped(status)).toBe(expected);
   });
 });
 

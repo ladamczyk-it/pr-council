@@ -47,6 +47,10 @@ export function isStillOpen(status: ClaimStatus): boolean {
   return status === 'CONCEDED' || status === 'SUSTAINED';
 }
 
+export function isDropped(status: ClaimStatus): boolean {
+  return status === 'DISMISSED' || status === 'OVERRULED';
+}
+
 export function allowedDowngrades(severity: string, blockOnSeverities: string[]): string[] {
   // SEVERITIES runs from the highest to the lowest.
   const lower = SEVERITIES.slice(SEVERITIES.findIndex((known) => known === severity) + 1);

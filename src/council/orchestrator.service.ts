@@ -22,6 +22,7 @@ import {
   claimLimit,
   decideVerdict,
   ignoredFileLimit,
+  isDropped,
   nextRole,
   type ReviewScope,
 } from './transitions.js';
@@ -363,9 +364,7 @@ export class OrchestratorService {
   ): Promise<void> {
     await this.github.reply(loaded, claim, turn, replyText(role, answer));
 
-    const isDropped = claim.status === 'DISMISSED' || claim.status === 'OVERRULED';
-
-    if (!isDropped || claim.isThreadResolved || !claim.githubThreadId) {
+    if (!isDropped(claim.status) || claim.isThreadResolved || !claim.githubThreadId) {
       return;
     }
 
