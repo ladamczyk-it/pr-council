@@ -7,6 +7,7 @@ import {
   Param,
   Post,
   Query,
+  UseGuards,
 } from '@nestjs/common';
 
 import { DocketService } from '#src/council/docket.service.js';
@@ -14,10 +15,12 @@ import { CouncilQueue } from '#src/queue/council-queue.js';
 
 import { toCaseDetails, toCaseListItem } from './case-response.js';
 import { CaseIdParam, ListCasesQuery } from './cases.dto.js';
+import { LocalHostGuard } from './local-host.guard.js';
 
 import type { CaseDetails, CaseListItem } from './case-response.js';
 
 @Controller('cases')
+@UseGuards(LocalHostGuard)
 export class CasesController {
   constructor(
     private readonly docket: DocketService,
