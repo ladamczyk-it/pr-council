@@ -149,6 +149,24 @@ export class DocketService {
     return count > 0;
   }
 
+  async dueCaseIds(): Promise<number[]> {
+    const now = new Date();
+    const staleBefore = new Date(now.getTime() - staleAfterMilliseconds);
+    const due = await this.prisma.case.findMany({
+      where: {
+        OR: [
+          { status: 'RETRY_WAIT', nextRetryAt: { lte: now } },
+          { status: { in: takenStatuses }, lockedAt: { lt: staleBefore } },
+          { status: 'QUEUED', updatedAt: { lt: staleBefore } },
+        ],
+      },
+      select: { id: true },
+      orderBy: { id: 'asc' },
+    });
+
+    return due.map(({ id }) => id);
+  }
+
   async takeCase(
     caseId: number,
     retryLimit: number
