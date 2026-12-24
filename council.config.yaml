@@ -8,6 +8,21 @@ retry:
   max_retry_attempts: 10
   backoff_minutes: [2, 5, 15, 30, 60]
 
+diff:
+  ignore_globs:
+    - '*.lock'
+    - '*-lock.json'
+    - '*-lock.yaml'
+    - npm-shrinkwrap.json
+    - go.sum
+    - '**/*.min.js'
+    - '**/dist/**'
+    - '**/coverage/**'
+    - '**/*.map'
+    - '**/*.snap'
+  max_diff_bytes: 120000
+  context_lines: 3
+
 roles:
   prosecutor:
     engine: claude
@@ -18,7 +33,7 @@ roles:
   attorney:
     engine: agy
     # The specification says gemini-2.5-pro, but agy 1.6.2 rejects --effort for it and for gemini-4-helium.
-    # agy also refuses prompts above 128 KiB: mind max_diff_bytes (to be 120000) if the prosecutor moves to agy.
+    # agy also refuses prompts above 128 KiB: keep diff.max_diff_bytes under that if the prosecutor moves to agy.
     model: gemini-helium
     effort: high
     skill_path: ./skills/attorney/SKILL.md

@@ -76,6 +76,21 @@ class RolesConfig {
   judge: RoleConfig;
 }
 
+class DiffConfig {
+  @IsArray()
+  @IsString({ each: true })
+  @IsNotEmpty({ each: true })
+  ignore_globs: string[];
+
+  @IsInt()
+  @Min(1)
+  max_diff_bytes: number;
+
+  @IsInt()
+  @Min(0)
+  context_lines: number;
+}
+
 export class CouncilConfig {
   @IsInt()
   @Min(1)
@@ -89,6 +104,11 @@ export class CouncilConfig {
   @ValidateNested()
   @Type(() => RetryConfig)
   retry: RetryConfig;
+
+  @IsObject()
+  @ValidateNested()
+  @Type(() => DiffConfig)
+  diff: DiffConfig;
 
   @IsObject()
   @ValidateNested()
