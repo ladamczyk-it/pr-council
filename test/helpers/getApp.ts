@@ -1,7 +1,7 @@
 import { Test } from '@nestjs/testing';
 
+import { appOptions, configureApp } from '#src/app-setup.js';
 import { AppModule } from '#src/app.module.js';
-import { createGlobalValidationPipe } from '#src/common/global-validation-pipe.js';
 import { OrchestratorService } from '#src/council/orchestrator.service.js';
 
 import { appEnv } from './fakeGitHub.js';
@@ -19,11 +19,8 @@ export const getApp = async (): Promise<INestApplication> => {
     .overrideProvider(OrchestratorService)
     .useValue({ run: () => Promise.resolve() })
     .compile();
-  const app = moduleRef.createNestApplication<NestExpressApplication>({ rawBody: true });
-
-  app.useBodyParser('json', { limit: '1mb' });
-
-  app.useGlobalPipes(createGlobalValidationPipe());
+  const app = moduleRef.createNestApplication<NestExpressApplication>(appOptions);
+  configureApp(app);
   await app.init();
 
   return app;
