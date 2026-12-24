@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 
-// Filled in by plans/07-cases-and-health.prompt.md
-@Module({})
+import { HealthController } from './health.controller.js';
+import { HealthService } from './health.service.js';
+
+@Module({ controllers: [HealthController], providers: [HealthService] })
 export class HealthModule {}
