@@ -6,6 +6,7 @@ import { RetryableError } from '#src/common/retryable-error.js';
 import { UnreviewableError } from '#src/common/unreviewable-error.js';
 
 import { fakeCouncil, type FakeCouncil } from '../../test/helpers/fakeCouncil.js';
+import { minutesAgo, secondsFromNow } from '../../test/helpers/time.js';
 
 import { CouncilProcessor } from './council.processor.js';
 
@@ -65,14 +66,14 @@ describe('a case that is not run', () => {
   });
 });
 
-const minutesFromNow = (minutes: number) => new Date(Date.now() + minutes * 60_000);
+const minutesFromNow = (minutes: number) => secondsFromNow(minutes * 60);
 
 describe('a stale case at the retry limit', () => {
   it('is not run and logs one error', async () => {
     const id = await council.createCase({
       status: 'IN_PROGRESS',
       retryCount: 5,
-      lockedAt: minutesFromNow(-11),
+      lockedAt: minutesAgo(11),
     });
 
     await expect(processCase(id)).resolves.toBeUndefined();

@@ -5,7 +5,7 @@ import { setImmediate } from 'node:timers/promises';
 import { jest } from '@jest/globals';
 import { Queue, Worker } from 'bullmq';
 
-import { CouncilQueue } from './council-queue.js';
+import { CouncilQueue, councilQueueName } from './council-queue.js';
 
 const connection = {
   host: process.env.REDIS_HOST,
@@ -27,7 +27,7 @@ describe('CouncilQueue with real Redis', () => {
   beforeAll(async () => {
     // Guards the development database against this spec's removals.
     strictEqual(process.env.REDIS_DB, '1');
-    queue = new Queue('pr-council', { connection });
+    queue = new Queue(councilQueueName, { connection });
     councilQueue = new CouncilQueue(queue);
     await removeJobs();
   });
@@ -45,7 +45,7 @@ describe('CouncilQueue with real Redis', () => {
   it('runs a case again when it is enqueued after its job has completed', async () => {
     const runs: number[] = [];
     worker = new Worker(
-      'pr-council',
+      councilQueueName,
       (job) => {
         runs.push(job.data.caseId);
         return Promise.resolve();
@@ -65,7 +65,7 @@ describe('CouncilQueue with real Redis', () => {
   it('runs a case again when it is enqueued after its job has thrown', async () => {
     const runs: number[] = [];
     worker = new Worker(
-      'pr-council',
+      councilQueueName,
       (job) => {
         runs.push(job.data.caseId);
         return Promise.reject(new Error('the debate failed'));
@@ -98,7 +98,7 @@ describe('CouncilQueue with real Redis', () => {
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
-    worker = new Worker('pr-council', () => held, { connection });
+    worker = new Worker(councilQueueName, () => held, { connection });
     const active = once(worker, 'active');
     const completed = once(worker, 'completed');
     await councilQueue.enqueue(900004);

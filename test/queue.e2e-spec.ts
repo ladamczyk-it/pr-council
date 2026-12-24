@@ -9,10 +9,11 @@ import { Queue } from 'bullmq';
 import { DocketService } from '#src/council/docket.service.js';
 import { OrchestratorService } from '#src/council/orchestrator.service.js';
 import { PrismaService } from '#src/prisma/prisma.service.js';
-import { CouncilQueue } from '#src/queue/council-queue.js';
+import { CouncilQueue, councilQueueName } from '#src/queue/council-queue.js';
 import { RetrySweeperService } from '#src/scheduler/retry-sweeper.service.js';
 
 import { getApp } from './helpers/getApp.js';
+import { minutesAgo } from './helpers/time.js';
 
 import type { INestApplication } from '@nestjs/common';
 import type { Prisma } from '#generated/prisma/client.js';
@@ -30,7 +31,7 @@ beforeAll(async () => {
   // Guards the development queue against this spec's `obliterate`.
   strictEqual(process.env.REDIS_DB, '1');
   database = new PrismaService();
-  queue = new Queue('pr-council', {
+  queue = new Queue(councilQueueName, {
     connection: {
       host: process.env.REDIS_HOST,
       port: Number(process.env.REDIS_PORT),
@@ -209,11 +210,9 @@ describe('a failure that cannot be saved', () => {
   });
 });
 
-const elevenMinutesAgo = () => new Date(Date.now() - 11 * 60 * 1000);
-
 /** A case whose run died at turn 2, leaving a stale lock. */
 const createCrashedCase = (retryCount = 0) =>
-  createCase({ status: 'IN_PROGRESS', currentTurn: 2, lockedAt: elevenMinutesAgo(), retryCount });
+  createCase({ status: 'IN_PROGRESS', currentTurn: 2, lockedAt: minutesAgo(11), retryCount });
 
 describe('a sweep over a crashed case', () => {
   it('runs it once more, counting one retry and keeping its turn', async () => {
@@ -244,7 +243,7 @@ describe('a sweep over a crashed case', () => {
 
 describe('a sweep over a queued case that lost its job', () => {
   it('runs it, counting no retry', async () => {
-    const id = await createCase({ updatedAt: elevenMinutesAgo() });
+    const id = await createCase({ updatedAt: minutesAgo(11) });
 
     await app.get(RetrySweeperService).sweep();
 
