@@ -46,8 +46,11 @@ const takenStatuses: CaseStatus[] = ['IN_PROGRESS', 'AWAITING_JUDGE'];
 
 const runningStatuses: CaseStatus[] = [...takenStatuses, 'QUEUED', 'RETRY_WAIT'];
 
-// A case in any other status is over, and only `openCase` may change it, to set `prUpdatedAt`.
+// A case in any other status is over, and only `openCase` may change it, to set `prUpdatedAt`,
+// and `retryCase`, to queue a failed one again.
 const runningCase = (id: number) => ({ id, status: { in: runningStatuses } });
+
+const retryableStatuses: CaseStatus[] = ['RETRY_WAIT', 'FAILED_PERMANENT'];
 
 const statusBefore = (role: RoleType): CaseStatus =>
   role === 'JUDGE' ? 'AWAITING_JUDGE' : 'IN_PROGRESS';
@@ -175,6 +178,51 @@ export class DocketService {
       const { id } = await tx.case.create({ data: pullRequest });
 
       return { caseId: id };
+    });
+  }
+
+  async retryCase(caseId: number): Promise<{ caseId: number } | { refused: string } | null> {
+    // The adapter has one connection: a query outside `tx` would join this transaction.
+    return this.prisma.$transaction(async (tx) => {
+      const found = await tx.case.findUnique({ where: { id: caseId } });
+
+      if (!found) {
+        return null;
+      }
+
+      if (!retryableStatuses.includes(found.status)) {
+        return {
+          refused: `case ${caseId} is ${found.status}; only RETRY_WAIT and FAILED_PERMANENT cases can be retried`,
+        };
+      }
+
+      // A case that failed for good is not superseded, so its verdict could follow a newer one.
+      const newest = await tx.case.findFirstOrThrow({
+        where: { repo: found.repo, prNumber: found.prNumber },
+        orderBy: { id: 'desc' },
+      });
+
+      if (newest.id > caseId) {
+        return {
+          refused: `case ${caseId} is not the newest of its pull request; case ${newest.id} is`,
+        };
+      }
+
+      // `takeCase` runs outside a transaction, so its write can land between the read and this one.
+      const { count } = await tx.case.updateMany({
+        where: { id: caseId, status: { in: retryableStatuses } },
+        data: {
+          status: 'QUEUED',
+          retryCount: 0,
+          nextRetryAt: null,
+          lastError: null,
+          lockedAt: null,
+        },
+      });
+
+      return count > 0
+        ? { caseId }
+        : { refused: `case ${caseId} changed while it was being retried` };
     });
   }
 
