@@ -13,6 +13,8 @@ cp .env.example .env   # then switch to the commented host values
 npm run dev
 ```
 
+To start, the service needs `GITHUB_TOKEN`, or all of `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` and `GITHUB_APP_INSTALLATION_ID`, with Pull requests and Contents both read and write. Contents write is there because GitHub refuses to resolve a review thread without it.
+
 `npm test` runs the tests and `npm run qoq:check` the quality gates.
 
 ## Docker

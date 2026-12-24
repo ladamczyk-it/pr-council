@@ -1,3 +1,5 @@
+import { Octokit } from '@octokit/rest';
+
 import { CouncilConfig } from '#src/config/council-config.dto.js';
 import { PrismaService } from '#src/prisma/prisma.service.js';
 
@@ -10,6 +12,7 @@ describe('application', () => {
   let prisma: PrismaService;
 
   beforeAll(async () => {
+    process.env.GITHUB_TOKEN = 'another-token';
     app = await getApp();
     prisma = app.get(PrismaService);
   });
@@ -44,6 +47,10 @@ describe('application', () => {
 
   it('loads council.config.yaml', () => {
     expect(app.get(CouncilConfig).roles.attorney.tools).toEqual(['read', 'grep', 'glob']);
+  });
+
+  it('logs in to GitHub with the test token, never the one from the environment', async () => {
+    await expect(app.get(Octokit).auth()).resolves.toMatchObject({ token: 'test-token' });
   });
 
   it('stores a case with the default state and a GitHub id above 32 bits', async () => {
