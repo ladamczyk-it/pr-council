@@ -12,7 +12,8 @@ PR Council reviews GitHub pull requests with a debate between AI roles (prosecut
 ```bash
 nvm use                 # Node 24, see .nvmrc
 npm run dev             # Redis in Docker, migrations, nest watch on :3000 (needs .env with the host values)
-npm test                # generates the client, recreates var/test.db, runs jest
+# Both test commands need Redis on port 6380; `npm test` starts it, `test:run` does not.
+npm test                # starts Redis, generates the client, recreates var/test.db, runs jest
 npm run test:run -- src/common/validate-dto.spec.ts   # one spec; var/test.db must exist
 npm run typecheck
 npm run qoq:check       # oxlint, oxfmt, knip, jscpd, justify-disable

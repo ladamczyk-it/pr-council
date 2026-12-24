@@ -1,6 +1,9 @@
+import { jest } from '@jest/globals';
+import { getSharedConfigToken } from '@nestjs/bullmq';
 import { Octokit } from '@octokit/rest';
 
 import { CouncilConfig } from '#src/config/council-config.dto.js';
+import { OrchestratorService } from '#src/council/orchestrator.service.js';
 import { PrismaService } from '#src/prisma/prisma.service.js';
 
 import { getApp } from './helpers/getApp.js';
@@ -46,7 +49,7 @@ describe('application', () => {
     });
 
   it('loads council.config.yaml', () => {
-    expect(app.get(CouncilConfig).roles.attorney.tools).toEqual(['read', 'grep', 'glob']);
+    expect(app.get(CouncilConfig).roles.attorney.tools).toStrictEqual(['read', 'grep', 'glob']);
   });
 
   it('logs in to GitHub with the test token, never the one from the environment', async () => {
@@ -61,6 +64,45 @@ describe('application', () => {
       status: 'OPEN',
       githubRootCommentId: 3_000_000_000n,
     });
+  });
+
+  it('connects BullMQ to the test database of the test Redis', () => {
+    expect(app.get(getSharedConfigToken(), { strict: false }).connection).toStrictEqual({
+      host: '127.0.0.1',
+      port: 6380,
+      db: 1,
+    });
+  });
+
+  it('uses Redis database 0 when REDIS_DB is not set', async () => {
+    const testDatabase = process.env.REDIS_DB;
+    delete process.env.REDIS_DB;
+    let secondApp: INestApplication | undefined;
+
+    try {
+      secondApp = await getApp();
+
+      expect(secondApp.get(getSharedConfigToken(), { strict: false }).connection).toMatchObject({
+        db: 0,
+      });
+    } finally {
+      process.env.REDIS_DB = testDatabase;
+      await secondApp?.close();
+    }
+  });
+
+  it('never starts a real review', async () => {
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('no network'));
+
+    try {
+      const orchestrator = app.get(OrchestratorService);
+
+      expect(orchestrator).not.toBeInstanceOf(OrchestratorService);
+      await expect(orchestrator.run(1)).resolves.toBeUndefined();
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 
   it('refuses a second event for the same turn', async () => {
