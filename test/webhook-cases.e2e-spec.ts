@@ -1,4 +1,3 @@
-import { createHmac } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { jest } from '@jest/globals';
@@ -9,7 +8,7 @@ import request from 'supertest';
 import { OrchestratorService } from '#src/council/orchestrator.service.js';
 import { PrismaService } from '#src/prisma/prisma.service.js';
 
-import { appEnv, fakeGitHub } from './helpers/fakeGitHub.js';
+import { appEnv, fakeGitHub, refusal, sign } from './helpers/fakeGitHub.js';
 import { getApp } from './helpers/getApp.js';
 
 import type { INestApplication } from '@nestjs/common';
@@ -74,14 +73,13 @@ const event = (overrides: Overrides = {}) => ({
 
 const deliver = (payload: object) => {
   const body = JSON.stringify(payload);
-  const signature = createHmac('sha256', appEnv.GITHUB_WEBHOOK_SECRET).update(body).digest('hex');
 
   return request(app.getHttpServer())
     .post('/webhooks/github')
     .set({
       'content-type': 'application/json',
       'x-github-event': 'pull_request',
-      'x-hub-signature-256': `sha256=${signature}`,
+      'x-hub-signature-256': sign(body),
     })
     .send(body);
 };
@@ -182,6 +180,29 @@ describe('an event that does not start a case', () => {
   });
 });
 
+describe('with TARGET_EVENTS=opened', () => {
+  let targetEvents: { restore: () => void };
+
+  // Before the app is created: getApp copies appEnv over process.env.
+  beforeAll(() => {
+    targetEvents = jest.replaceProperty(appEnv, 'TARGET_EVENTS', 'opened');
+  });
+
+  afterAll(() => {
+    targetEvents.restore();
+  });
+
+  it('ignores a synchronize event', async () => {
+    const response = await deliver(event({ action: 'synchronize' }));
+    await settle();
+
+    expect(response.status).toBe(202);
+    expect(response.body).toStrictEqual({ ignored: 'this action does not start a case' });
+    await expect(cases()).resolves.toStrictEqual([]);
+    expect(runIds()).toStrictEqual([]);
+  });
+});
+
 describe('a delivery that is not news', () => {
   it('answers the same delivery twice with: already has a case', async () => {
     await deliver(event());
@@ -240,12 +261,7 @@ describe('an access check that GitHub does not answer', () => {
 
   it('answers a refusal with 503, no case and one warning', async () => {
     const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-    github.permissionAnswers.push(
-      new Response('{"message":"Refused"}', {
-        status: 403,
-        headers: { 'content-type': 'application/json' },
-      })
-    );
+    github.permissionAnswers.push(refusal(403));
 
     const response = await deliver(event());
     await settle();

@@ -6,7 +6,7 @@ import { createOctokit } from './create-octokit.js';
 import { GitHubError } from './github-error.js';
 import { GitHubService } from './github.service.js';
 
-import { appEnv, fakeGitHub } from '../../test/helpers/fakeGitHub.js';
+import { appEnv, fakeGitHub, refusal } from '../../test/helpers/fakeGitHub.js';
 
 let github: ReturnType<typeof fakeGitHub>;
 let service: GitHubService;
@@ -44,12 +44,6 @@ describe('hasWriteAccess', () => {
     await expect(check()).resolves.toBe(false);
   });
 });
-
-const refusal = (status: number): Response =>
-  new Response('{"message":"Refused"}', {
-    status,
-    headers: { 'content-type': 'application/json' },
-  });
 
 describe('hasWriteAccess with a failed request', () => {
   it.each([

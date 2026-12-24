@@ -1,4 +1,3 @@
-import { createHmac } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { jest } from '@jest/globals';
@@ -8,7 +7,7 @@ import request from 'supertest';
 import { OrchestratorService } from '#src/council/orchestrator.service.js';
 import { PrismaService } from '#src/prisma/prisma.service.js';
 
-import { appEnv, fakeGitHub } from './helpers/fakeGitHub.js';
+import { fakeGitHub, sign } from './helpers/fakeGitHub.js';
 import { getApp } from './helpers/getApp.js';
 
 import type { INestApplication } from '@nestjs/common';
@@ -74,14 +73,13 @@ const event = (overrides: Overrides = {}) => ({
 
 const deliver = (payload: object) => {
   const body = JSON.stringify(payload);
-  const signature = createHmac('sha256', appEnv.GITHUB_WEBHOOK_SECRET).update(body).digest('hex');
 
   return request(app.getHttpServer())
     .post('/webhooks/github')
     .set({
       'content-type': 'application/json',
       'x-github-event': 'pull_request',
-      'x-hub-signature-256': `sha256=${signature}`,
+      'x-hub-signature-256': sign(body),
     })
     .send(body);
 };

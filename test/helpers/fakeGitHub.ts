@@ -1,4 +1,4 @@
-import { generateKeyPairSync } from 'node:crypto';
+import { createHmac, generateKeyPairSync } from 'node:crypto';
 
 import { jest } from '@jest/globals';
 
@@ -15,6 +15,10 @@ export const appEnv = {
   // Empty, so that a developer's .env can't change e2e results.
   TARGET_EVENTS: '',
 };
+
+/** The `x-hub-signature-256` header GitHub sends with this body. */
+export const sign = (body: string, secret = appEnv.GITHUB_WEBHOOK_SECRET): string =>
+  `sha256=${createHmac('sha256', secret).update(body).digest('hex')}`;
 
 export const isTokenPath = (path: string): boolean => path.endsWith('/access_tokens');
 
@@ -48,6 +52,8 @@ type FakeAnswer = Response | 'unanswered';
 
 const json = (body: string, status = 200): Response =>
   new Response(body, { status, headers: { 'content-type': 'application/json' } });
+
+export const refusal = (status: number): Response => json('{"message":"Refused"}', status);
 
 // The cursor is the index of the next node.
 const page = <Node>(nodes: Node[], cursor?: string) => {
@@ -94,7 +100,7 @@ export const fakeGitHub = () => {
     /** `meanwhile` is what happens on GitHub while the post is being refused. */
     refuse: (status: number, meanwhile?: () => void) =>
       postAnswers.push({
-        response: json('{"message":"Refused"}', status),
+        response: refusal(status),
         isStored: false,
         meanwhile,
       }),

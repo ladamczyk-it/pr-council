@@ -1,16 +1,11 @@
-import { createHmac } from 'node:crypto';
-
 import request from 'supertest';
 
 import { GitHubSignatureGuard } from '#src/webhook/github-signature.guard.js';
 
-import { appEnv } from './helpers/fakeGitHub.js';
+import { sign } from './helpers/fakeGitHub.js';
 import { getApp } from './helpers/getApp.js';
 
 import type { INestApplication } from '@nestjs/common';
-
-const sign = (body: string, secret = appEnv.GITHUB_WEBHOOK_SECRET): string =>
-  `sha256=${createHmac('sha256', secret).update(body).digest('hex')}`;
 
 const ping = JSON.stringify({ zen: 'Design for failure.', installation: { id: 456 } });
 
