@@ -1,5 +1,11 @@
 export default {
   testEnvironment: 'node',
+  reporters: [
+    'default',
+    ['@ladamczyk/jest-stderr-digest', { outputFile: 'coverage/stderr-digest.json' }],
+  ],
+  collectCoverageFrom: ['src/**/*.ts', '!src/**/*.spec.ts'],
+  coverageDirectory: 'coverage',
   moduleFileExtensions: ['ts', 'js', 'json'],
   // The project emits ESM, so specifiers carry a .js extension that jest has to
   // map back onto the .ts source. The '#' entries mirror package.json "imports".

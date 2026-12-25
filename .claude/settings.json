@@ -1,0 +1,14 @@
+{
+  "extraKnownMarketplaces": {
+    "qoq-agent-skills": {
+      "source": {
+        "source": "github",
+        "repo": "ladamczyk-it/qoq"
+      },
+      "autoUpdate": true
+    }
+  },
+  "enabledPlugins": {
+    "qoq@qoq-agent-skills": true
+  }
+}

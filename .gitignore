@@ -9,7 +9,7 @@ data/*
 .env
 *.log
 .DS_Store
-.claude/*
 
-# local planning docs
-/plans/
+*.local.json
+*.local.md
+.qoq
