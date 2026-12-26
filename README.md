@@ -85,21 +85,21 @@ You need a Linux host with Docker Compose, Claude Code logged in, and agy at `~/
    cp .env.example .env
    ```
 
-2. Create the mount points. Without this, Docker creates the missing ones on the host as root:
+2. Create the mount points, from the project folder. Without this, Docker creates the missing ones on the host as root:
 
    ```bash
    (
      umask 077
      mkdir -p ~/.claude/{plugins,skills,agents,commands,rules,backups,projects,sessions,daemon,shell-snapshots,file-history,paste-cache,plans,jobs}
-     mkdir -p ~/.gemini/antigravity-cli/{skills,mcp,plugin_data,knowledge,conversations,brain,bin,implicit}
+     mkdir -p data/agy/{skills,mcp,plugin_data,knowledge,conversations,brain,bin,implicit}
      touch -a ~/.claude/CLAUDE.md
-     for f in ~/.claude/settings.json ~/.gemini/antigravity-cli/settings.json; do
+     for f in ~/.claude/settings.json data/agy/settings.json; do
        [ -e "$f" ] || echo '{}' > "$f"
      done
    )
    ```
 
-3. Log agy in from the container. On a desktop, agy keeps its login in the system keyring, which the container cannot reach. Open the printed URL, sign in and paste the code back:
+3. Log agy in from the container. The container keeps its own agy login in `data/agy`, apart from the host's: on a desktop the host's agy keeps its login in the system keyring, which the container cannot reach. Open the printed URL, sign in and paste the code back:
 
    ```bash
    docker compose run --rm pr-council agy login --no-browser
@@ -127,9 +127,9 @@ The same applies when a program on the host replaces a settings file by renaming
 
 ### What the container sees
 
-The host's `~/.claude` and `~/.gemini/antigravity-cli` are mounted writable, because the CLIs refresh their tokens. Nothing else of `~/.gemini` is mounted. The files in `docker/` replace the host's two `settings.json` files and `CLAUDE.md` (read-only). The host's plugins, skills, agents, commands, rules, knowledge and most session history folders are empty inside.
+The host's `~/.claude` is mounted writable, because Claude Code refreshes its token. Nothing of the host's `~/.gemini` is mounted. agy gets `data/agy` in the project folder instead, writable, with a login and state of its own. The files in `docker/` replace both `settings.json` files (the host's for Claude Code, and the one in `data/agy`) and the host's `CLAUDE.md` (read-only). The plugins, skills, agents, commands, rules and most session history folders of `~/.claude` are empty inside, and so are agy's skills, MCP, knowledge and most session history folders.
 
-Not everything is hidden: single files such as `~/.claude/history.jsonl` stay readable, and so do some folders, such as `~/.claude/tasks`, `uploads` and `debug`, or agy's `scratch` and `log`, along with its `history.jsonl` and `conversation_summaries.db`. agy in the container also writes its state (`cache/`, `log/`, `presence/`, `conversation_summaries.db`) into the host's folder.
+Not everything is hidden: single files such as `~/.claude/history.jsonl` stay readable, and so do some folders, such as `~/.claude/tasks`, `uploads` and `debug`. The same goes for what agy in the container writes to `data/agy` (such as `cache/`, `log/`, `presence/` and `conversation_summaries.db`), which stays for later runs. All of `data` is also mounted at `/data`, so the agy login can be reached there too.
 
 ### Another host uid
 

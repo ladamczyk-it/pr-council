@@ -12,8 +12,8 @@ services:
       - ./skills:/app/skills:ro
       # Subscription logins. Writable, because the CLIs refresh their tokens.
       - ~/.claude:/home/node/.claude
-      # Nothing else of ~/.gemini: the container's config/ starts empty.
-      - ~/.gemini/antigravity-cli:/home/node/.gemini/antigravity-cli
+      # The container's own agy folder and login, apart from the host's.
+      - ./data/agy:/home/node/.gemini/antigravity-cli
       # The repo's settings over the host's, so no host allow rule applies.
       - ./docker/claude-settings.json:/home/node/.claude/settings.json:ro
       - ./docker/empty.md:/home/node/.claude/CLAUDE.md:ro
