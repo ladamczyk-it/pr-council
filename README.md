@@ -4,7 +4,7 @@ Reviews GitHub pull requests through a debate between three AI roles: a prosecut
 
 **Code and pull request text are sent to Anthropic and Google.** The container that reads this untrusted code also holds your logins to both: the Claude Code login and the agy (Antigravity) login.
 
-**Status: in development.** The app takes pull request events from GitHub, turns them into cases and runs queued cases in the background.
+The app takes pull request events from GitHub, turns them into cases and reviews them one at a time in the background.
 
 For a first review, create the [GitHub App](#github-app), start the service with [Docker](#docker) and set up the [webhook](#webhook).
 
