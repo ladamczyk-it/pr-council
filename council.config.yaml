@@ -32,7 +32,7 @@ roles:
     tools: []
   attorney:
     engine: agy
-    # The specification says gemini-2.5-pro, but agy 1.6.2 rejects --effort for it and for gemini-4-helium.
+    # The specification says gemini-2.5-pro, but agy 1.6.4 rejects --effort for it and for gemini-4-helium.
     # agy also refuses prompts above 128 KiB: keep diff.max_diff_bytes under that if the prosecutor moves to agy.
     model: gemini-helium
     effort: high

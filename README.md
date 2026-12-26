@@ -131,6 +131,8 @@ The host's `~/.claude` is mounted writable, because Claude Code refreshes its to
 
 Not everything is hidden: single files such as `~/.claude/history.jsonl` stay readable, and so do some folders, such as `~/.claude/tasks`, `uploads` and `debug`. The same goes for what agy in the container writes to `data/agy` (such as `cache/`, `log/`, `presence/` and `conversation_summaries.db`), which stays for later runs. All of `data` is also mounted at `/data`, so the agy login can be reached there too.
 
+agy can search the web during a review, and no deny rule stops it.
+
 ### Another host uid
 
 The image runs as uid and gid 1000. If `id -u` or `id -g` shows something else, say 1001, change two things before you build:

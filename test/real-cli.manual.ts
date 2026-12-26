@@ -81,7 +81,7 @@ const ask = async (role: RoleConfig, prompt: string): Promise<string> => {
   return answer;
 };
 
-// The wording of real agy 1.6.2 denials. Any other failure says nothing about what was allowed.
+// The wording of real agy 1.6.4 denials. Any other failure says nothing about what was allowed.
 const permissionDenial = /so it was auto-denied|Matches user-configured deny rule/;
 
 // A denied request may end the run instead of being answered.
