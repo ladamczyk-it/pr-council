@@ -31,7 +31,6 @@ const print = (label: string, value: unknown): void => {
   process.stdout.write(`${label}: ${JSON.stringify(value)}\n`);
 };
 
-// The `&Tab;` fence is one that buildBody is known not to break, so that check may fail.
 // The mention is the repository's owner, so a failure notifies no stranger.
 const hostileText = (owner: string): string =>
   [

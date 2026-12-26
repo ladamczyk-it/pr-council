@@ -123,7 +123,13 @@ After changing the host's CLI settings or updating agy, recreate the container:
 docker compose up -d --force-recreate
 ```
 
-The same applies when a program on the host replaces a settings file by renaming a new one over it: the running container then sees the host's version instead of the repository's.
+After updating the code of this repository, build the image again. Without `--build` the old version keeps running:
+
+```bash
+docker compose up -d --build
+```
+
+Recreate the container also when a program on the host replaces a settings file by renaming a new one over it: the running container then sees the host's version instead of the repository's.
 
 ### What the container sees
 
@@ -140,7 +146,7 @@ The image runs as uid and gid 1000. If `id -u` or `id -g` shows something else, 
 - In `Dockerfile`, add this line before the `WORKDIR` of the second stage:
 
   ```dockerfile
-  RUN groupmod -g 1001 node && usermod -u 1001 node
+  RUN groupmod -o -g 1001 node && usermod -u 1001 node
   ```
 
 - In `docker-compose.yml`, set `uid=1001,gid=1001` on every `tmpfs` line.
