@@ -12,29 +12,47 @@ services:
       - ./skills:/app/skills:ro
       # Subscription logins. Writable, because the CLIs refresh their tokens.
       - ~/.claude:/home/node/.claude
-      - ~/.gemini:/home/node/.gemini
-      # The repo's settings over the host's, so no host allow rule or MCP server applies.
+      # The container's own agy folder and login, apart from the host's.
+      - ./data/agy:/home/node/.gemini/antigravity-cli
+      # The repo's settings over those in both login folders, so none of their allow rules apply.
       - ./docker/claude-settings.json:/home/node/.claude/settings.json:ro
       - ./docker/empty.md:/home/node/.claude/CLAUDE.md:ro
-      - ./docker/empty.md:/home/node/.gemini/GEMINI.md:ro
       - ./docker/agy-settings.json:/home/node/.gemini/antigravity-cli/settings.json:ro
-      - ./docker/agy-config.json:/home/node/.gemini/config/config.json:ro
-      - ./docker/agy-mcp-config.json:/home/node/.gemini/config/mcp_config.json:ro
-      - ./docker/agy-hooks.json:/home/node/.gemini/config/hooks.json:ro
       # agy is not on npm, so the host's binary is used.
       - ~/.local/bin/agy:/usr/local/bin/agy:ro
     tmpfs:
       - /tmp/pr-council:uid=1000,gid=1000,mode=700
-      # Empty over the host's extensions.
+      - /home/node/.gemini:uid=1000,gid=1000,mode=700
+      # Empty over the extensions and session history in both login folders.
       - /home/node/.claude/plugins:uid=1000,gid=1000,mode=700
       - /home/node/.claude/skills:uid=1000,gid=1000,mode=700
       - /home/node/.claude/agents:uid=1000,gid=1000,mode=700
       - /home/node/.claude/commands:uid=1000,gid=1000,mode=700
       - /home/node/.claude/rules:uid=1000,gid=1000,mode=700
-      - /home/node/.gemini/config/plugins:uid=1000,gid=1000,mode=700
-      - /home/node/.gemini/config/skills:uid=1000,gid=1000,mode=700
-      - /home/node/.gemini/config/agents:uid=1000,gid=1000,mode=700
+      - /home/node/.claude/backups:uid=1000,gid=1000,mode=700
+      - /home/node/.claude/projects:uid=1000,gid=1000,mode=700
+      - /home/node/.claude/sessions:uid=1000,gid=1000,mode=700
+      - /home/node/.claude/daemon:uid=1000,gid=1000,mode=700
+      - /home/node/.claude/shell-snapshots:uid=1000,gid=1000,mode=700
+      - /home/node/.claude/file-history:uid=1000,gid=1000,mode=700
+      - /home/node/.claude/paste-cache:uid=1000,gid=1000,mode=700
+      - /home/node/.claude/plans:uid=1000,gid=1000,mode=700
+      - /home/node/.claude/jobs:uid=1000,gid=1000,mode=700
       - /home/node/.gemini/antigravity-cli/skills:uid=1000,gid=1000,mode=700
       - /home/node/.gemini/antigravity-cli/mcp:uid=1000,gid=1000,mode=700
       - /home/node/.gemini/antigravity-cli/plugin_data:uid=1000,gid=1000,mode=700
       - /home/node/.gemini/antigravity-cli/knowledge:uid=1000,gid=1000,mode=700
+      - /home/node/.gemini/antigravity-cli/conversations:uid=1000,gid=1000,mode=700
+      - /home/node/.gemini/antigravity-cli/brain:uid=1000,gid=1000,mode=700
+      - /home/node/.gemini/antigravity-cli/bin:uid=1000,gid=1000,mode=700
+      - /home/node/.gemini/antigravity-cli/implicit:uid=1000,gid=1000,mode=700
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + '/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
